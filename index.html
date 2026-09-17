@@ -1482,10 +1482,12 @@ function renderTrabalhos(){
     ${state.clientes.length===0 ? `<div class="field-hint warn" style="margin-bottom:14px;">Cadastre um cliente antes de lançar um trabalho.</div>` : ''}
     ${grupos.length ? grupos.map(g=>{
       const totalMes = g.items.reduce((s,t)=>s+Number(t.valor),0);
+      const totalAbertoMes = g.items.reduce((s,t)=>s+(trabalhoSaldo(t)>0.004?trabalhoSaldo(t):0),0);
       return `
         <div class="section-title">
           <span>${g.label}</span><span class="rule"></span>
-          <span class="num" style="font-size:13px; color:var(--paper-dim);">${g.items.length} trabalho(s) · ${formatBRL(totalMes)}</span>
+          <span class="num" style="font-size:13px; color:var(--paper-dim);">${g.items.length} trabalho(s) · ${formatBRL(totalMes)} faturado</span>
+          ${totalAbertoMes>0 ? `<span class="num" style="font-size:13px; color:var(--rust); margin-left:14px;">${formatBRL(totalAbertoMes)} em aberto</span>` : ''}
         </div>
         <div class="card" style="padding:0; margin-bottom:24px;">${tabelaTrabalhos(g.items)}</div>
       `;
