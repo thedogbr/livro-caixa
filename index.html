@@ -396,6 +396,7 @@ const state = {
   despesasView: { mes: new Date().getMonth(), ano: new Date().getFullYear(), filtroTipo: '', filtroCartao: '' },
   buscaClientes: '',
   buscaTrabalhos: '',
+  buscaRecebimentos: '',
   filtroClienteId: null,
   filtroContaId: null,
   ordenacao: {
@@ -1562,6 +1563,17 @@ function renderRecebimentos(){
     });
   }
   if(state.filtroContaId) lista = lista.filter(r=>r.contaId === state.filtroContaId);
+  // Busca por cliente ou trabalho (ignora maiúsculas e acentos)
+  const normalizar = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+  const qRec = normalizar(state.buscaRecebimentos).trim();
+  if(qRec){
+    lista = lista.filter(r=>{
+      const t = state.trabalhos.find(t=>t.id===r.trabalhoId);
+      if(!t) return false;
+      return normalizar(clienteNome(t.clienteId) + ' ' + t.descricao).includes(qRec);
+    });
+  }
+  const totalBusca = lista.reduce((s,r)=>s+Number(r.valor),0);
   const grupos = groupByMonth(lista, 'data');
   const trabalhosDisponiveis = state.trabalhos.length > 0;
   const { campo, dir } = state.ordenacao.recebimentos;
@@ -1611,10 +1623,13 @@ function renderRecebimentos(){
 
   return `
     <div class="toolbar">
-      <select class="month-select" id="filtro-conta">
-        <option value="">Todas as contas</option>
-        ${opcoesFiltroConta}
-      </select>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input class="search" id="busca-recebimentos" placeholder="Buscar por cliente ou trabalho…" value="${escapeHtml(state.buscaRecebimentos)}">
+        <select class="month-select" id="filtro-conta">
+          <option value="">Todas as contas</option>
+          ${opcoesFiltroConta}
+        </select>
+      </div>
       <div style="display:flex; gap:8px;">
         <button class="btn btn-ghost" id="gerenciar-contas">Gerenciar contas</button>
         <button class="btn btn-primary" id="novo-recebimento" ${trabalhosDisponiveis? '' : 'disabled'}>+ Registrar recebimento</button>
@@ -1627,6 +1642,7 @@ function renderRecebimentos(){
       </div>
     ` : ''}
     ${!trabalhosDisponiveis ? `<div class="field-hint warn" style="margin-bottom:14px;">Cadastre um trabalho antes de registrar um recebimento.</div>` : ''}
+    ${qRec ? `<div class="field-hint" style="margin-bottom:14px;">${lista.length} recebimento(s) encontrado(s) · total ${formatBRL(totalBusca)}</div>` : ''}
     ${grupos.length ? grupos.map(g=>{
       const totalMes = g.items.reduce((s,r)=>s+Number(r.valor),0);
       return `
@@ -1636,7 +1652,7 @@ function renderRecebimentos(){
         </div>
         <div class="card" style="padding:0; margin-bottom:24px;">${tabelaRecebimentos(g.items)}</div>
       `;
-    }).join('') : `<div class="empty-state">Nenhum recebimento registrado ainda.</div>`}
+    }).join('') : `<div class="empty-state">${(qRec || state.filtroContaId || state.filtroClienteId) ? 'Nenhum recebimento encontrado com esses filtros.' : 'Nenhum recebimento registrado ainda.'}</div>`}
   `;
 }
 
@@ -2891,6 +2907,8 @@ function attachViewHandlers(){
   if(gerenciarContasBtn) gerenciarContasBtn.addEventListener('click', openContasModal);
   const filtroConta = document.getElementById('filtro-conta');
   if(filtroConta) filtroConta.addEventListener('change', e=>{ state.filtroContaId = e.target.value || null; render(); });
+  const buscaR = document.getElementById('busca-recebimentos');
+  if(buscaR) buscaR.addEventListener('input', e=>{ state.buscaRecebimentos = e.target.value; render(); const el = document.getElementById('busca-recebimentos'); el.focus(); el.selectionStart = el.value.length; });
   document.querySelectorAll('[data-edit-recebimento]').forEach(b=>{
     b.addEventListener('click', ()=>{
       const r = state.recebimentos.find(r=>r.id===b.dataset.editRecebimento);
