@@ -1,0 +1,11 @@
+# Dados reais e segredos nunca entram no repositorio (ele e publico).
+livro-caixa-dados*.json
+livro-caixa-backup*.json
+backup-*.json
+*.csv
+*token*
+*secret*
+client_secret*.json
+.env
+.env.*
+node_modules/
