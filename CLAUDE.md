@@ -53,7 +53,7 @@ Se mudar `DRIVE_SCOPE`, o dono precisa limpar o localStorage (`localStorage.clea
 - `cartoes[]`: id, nome, diaFechamento
 - `arquivosImportadosCSV[]`: nomes de CSV ja importados
 - `configProLabore`: { percentualPadrao, percentuais: {"AAAA-MM": n}, mesInicio: "AAAA-MM" }
-- `seedImportado`: boolean (importacao inicial da planilha, ja concluida)
+- `seedImportado`: boolean legado (a importacao inicial da planilha ja foi feita e o codigo dela foi removido). Continua sendo lido e gravado so para nao mudar o formato do arquivo.
 
 Datas sao strings ISO `AAAA-MM-DD`. Ao criar `Date` a partir delas use `new Date(iso + 'T00:00:00')` para nao deslocar um dia por fuso. Ids vem de `uid()`.
 
@@ -61,7 +61,7 @@ Ao criar campo novo: ele deve ser opcional, com valor padrao no `bootAfterAuth()
 
 ## Mapa do codigo (`index.html`, secoes marcadas por `/* ============ NOME ============ */`)
 
-STATE, CONFIGURACAO DO GOOGLE DRIVE (login, `driveFetch`, `driveLoad`, `driveSave`, `bootAfterAuth`, `saveAll`), BACKUPS NO GOOGLE DRIVE, PASTA VIGIADA DE FATURAS (CSV), IMPORTACAO DE CSV DE FATURA, IMPORTACAO DA PLANILHA (seed), HELPERS, RENDER SHELL (`render()`), PAINEL, CLIENTES, CONSOLIDACAO DE ANIVERSARIOS/CASAMENTOS, TRABALHOS, RECEBIMENTOS, RELATORIOS, PRO-LABORE, DESPESAS, PDF, BACKUP, TAREFAS & AGENDA (Google Calendar), MODAL SHELL, EVENT WIRING (`attachViewHandlers`).
+STATE, CONFIGURACAO DO GOOGLE DRIVE (login, `driveFetch`, `driveLoad`, `driveSave`, `bootAfterAuth`, `saveAll`), BACKUPS NO GOOGLE DRIVE, PASTA VIGIADA DE FATURAS (CSV), IMPORTACAO DE CSV DE FATURA, HELPERS, RENDER SHELL (`render()`), PAINEL, CLIENTES, CONSOLIDACAO DE ANIVERSARIOS/CASAMENTOS, TRABALHOS, RECEBIMENTOS, RELATORIOS, PRO-LABORE, DESPESAS, PDF, BACKUP, TAREFAS & AGENDA (Google Calendar), MODAL SHELL, EVENT WIRING (`attachViewHandlers`).
 
 Use busca por nome de funcao em vez de numero de linha, que muda.
 

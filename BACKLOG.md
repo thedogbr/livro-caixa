@@ -4,7 +4,8 @@ Origem: analise financeira feita em 17/12/2026. Marque `[x]` ao concluir e anote
 
 ## 0. Urgente
 
-- [ ] **Remover o `SEED_DATA` do `index.html`.** A importacao da planilha ja foi concluida, mas a lista com nomes de clientes e valores de jan a jun/2026 continua no codigo publico (e no historico do git, porque o repositorio e publico). Remover `SEED_DATA`, `importarSeed()` e o banner de importacao. Depois, avaliar com o dono se vale reescrever o historico ou tornar o repositorio privado (GitHub Pages em repositorio privado exige plano pago).
+- [x] **Remover o `SEED_DATA` do `index.html`.** Concluido em 17/12/2026: removidos `SEED_DATA`, `importarSeed()`, o banner de importacao e o botao. O campo `seedImportado` continua no JSON (sem mudanca de formato), so nao e mais usado.
+- [ ] A lista antiga continua no historico do git (repositorio publico). Avaliar com o dono se vale reescrever o historico ou tornar o repositorio privado (GitHub Pages em repositorio privado exige plano pago).
 - [ ] Redefinir o segredo do cliente OAuth no Google Cloud (apareceu em um print de conversa). O app nao usa o segredo, entao nao quebra nada.
 
 ## 1. Registro e conciliacao (corrigir o que ja esta lancado)
@@ -43,4 +44,5 @@ Fazer junto com o dono, item a item, com aprovacao dele antes de gravar.
 - [ ] Publicar o app no Google (sair do modo de teste) para o login nao expirar a cada 7 dias.
 - [ ] **Modo demo/local com dados ficticios** (sem login Google), para desenvolver e testar sem tocar nos dados reais e sem depender da origem autorizada no OAuth.
 - [ ] Dividir o `index.html` em arquivos (estilos, dados, uma por aba) quando fizer sentido, mantendo o GitHub Pages sem build.
+- [ ] Trocar os travessoes que ainda aparecem nos textos do app (cerca de 40 ocorrencias, em alertas, titulos e celulas vazias) por virgula, dois pontos ou ponto.
 - [ ] Testes automatizados das contas (saldo de trabalho, pro-labore, totais por mes) com dados ficticios.

@@ -424,44 +424,6 @@ const TABS = [
 
 const FORMAS_PAGAMENTO = ['Pix','Transferência','Boleto','Dinheiro','Cartão','Outro'];
 
-/* Dados históricos importados da planilha "SERVIÇOS 2026" (jan–jun) */
-const SEED_DATA = [
-  {mes:1, cliente:'SLC', trabalho:'Confraternização 50% Restante', valor:975.00, recebido:true},
-  {mes:1, cliente:'Casamento Adriene e Gabriel', trabalho:'Casamento (50% Entrega)', valor:1175.00, recebido:true},
-  {mes:2, cliente:'Grupo Nossa', trabalho:'Fotos Colaboradores 50% Fendt', valor:2760.00, recebido:true},
-  {mes:2, cliente:'Grupo Nossa', trabalho:'Fotos Colaboradores 50% Valtra', valor:2760.00, recebido:true},
-  {mes:2, cliente:'Cooperfarms', trabalho:'Serviço fotográfico', valor:6000.00, recebido:true},
-  {mes:2, cliente:'Aniversário Bella - Eliane', trabalho:'Aniversário', valor:1000.00, recebido:true},
-  {mes:2, cliente:'Aniversário filha Marilia', trabalho:'Aniversário 50% entrada', valor:690.00, recebido:true},
-  {mes:3, cliente:'Grupo Nossa', trabalho:'Fendt 360', valor:1950.00, recebido:true},
-  {mes:3, cliente:'Cooperfarms', trabalho:'Impressão Fotos', valor:760.00, recebido:true},
-  {mes:3, cliente:'Cooperfarms', trabalho:'Evento Jeito Cooper de Ser', valor:1200.00, recebido:true},
-  {mes:3, cliente:'Cooperfarms', trabalho:'Cobertura Fotográfica Inauguração Prédio', valor:2800.00, recebido:true},
-  {mes:3, cliente:'Cooperfarms', trabalho:'Cobertura Fotográfica Visita do Governador', valor:1200.00, recebido:true},
-  {mes:3, cliente:'Cooperfarms', trabalho:'Dia de Campo', valor:1800.00, recebido:true},
-  {mes:3, cliente:'Casamento Fernanda e Maxsuel', trabalho:'Casamento 50% Entrada', valor:1675.00, recebido:true},
-  {mes:3, cliente:'Ademar Silvani', trabalho:'Serviço - Março/2026', valor:1460.00, recebido:true, notaCliente:'Cliente não identificado com certeza no momento da importação — revisar.'},
-  {mes:4, cliente:'Cooperfarms', trabalho:'Assembleia Geral', valor:1200.00, recebido:true},
-  {mes:4, cliente:'Cooperfarms', trabalho:'Encontro de Mulheres', valor:1600.00, recebido:true},
-  {mes:4, cliente:'CiaSeeds', trabalho:'Dia de Campo', valor:1600.00, recebido:true},
-  {mes:4, cliente:'Casa das Pedras', trabalho:'Escritório Jessica Mafalda', valor:1200.00, recebido:true},
-  {mes:4, cliente:'Brasil 360', trabalho:'Serviço - Abril/2026', valor:1400.00, recebido:true},
-  {mes:4, cliente:'Revista Stylo', trabalho:'Ensaio Rural Lorrayne pt1', valor:500.00, recebido:true},
-  {mes:4, cliente:'Jessica Amaral Escola de Dança', trabalho:'Espetáculo restante', valor:1000.00, recebido:true},
-  {mes:4, cliente:'Dirceu Carneiro Neto', trabalho:'Serviço - Abril/2026', valor:950.00, recebido:true, notaCliente:'Cliente não identificado com certeza no momento da importação — revisar.'},
-  {mes:4, cliente:'Mouragro Representações', trabalho:'Serviço - Abril/2026', valor:1475.00, recebido:true},
-  {mes:4, cliente:'Casamento Douglas e Marcos', trabalho:'Casamento 50%', valor:1950.00, recebido:true},
-  {mes:4, cliente:'Casamento Lyandra', trabalho:'Casamento', valor:3150.00, recebimentos:[{valor:945.00, mes:4},{valor:2205.00, mes:5}]},
-  {mes:5, cliente:'Revista Orange', trabalho:'Ensaio Bell Baby', valor:400.00, recebido:true},
-  {mes:5, cliente:'Revista Stylo', trabalho:'Ensaio Lorrayne Pt2', valor:500.00, recebido:true},
-  {mes:6, cliente:'Mônica Zanotto', trabalho:'Arena UPL', valor:1800.00, recebido:true},
-  {mes:6, cliente:'Cooperfarms', trabalho:'Bahia Farm Show Pt1', valor:11800.00, recebimentos:[{valor:5900.00, mes:6}]},
-  {mes:6, cliente:'CiaSeeds', trabalho:'Bahia Farm Show', valor:4800.00, recebido:true},
-  {mes:6, cliente:'Oeste Forte', trabalho:'Fotos', valor:300.00, recebido:false, notaCliente:'Não estava na sua lista de mapeamento — confirme o nome real do cliente.'},
-  {mes:6, cliente:'Cooperfarms', trabalho:'Dia de Campo Algodão', valor:1800.00, recebido:false},
-  {mes:6, cliente:'Cooperfarms', trabalho:'Dia de Campo Sorgo', valor:1800.00, recebido:false},
-];
-
 /* ============ CONFIGURAÇÃO DO GOOGLE DRIVE ============ */
 /* Substitua pela sua Client ID do Google Cloud Console (veja instruções enviadas junto com este arquivo) */
 const GOOGLE_CLIENT_ID = '684141921511-f8dhv57ka160cdl21jp6gvse1jk2sdbp.apps.googleusercontent.com';
@@ -934,50 +896,6 @@ async function bootAfterAuth(){
   }
 }
 
-/* ============ IMPORTAÇÃO DA PLANILHA ============ */
-async function importarSeed(){
-  const totalItens = SEED_DATA.length;
-  if(!(await showConfirm(`Isso vai importar ${totalItens} lançamentos históricos (jan–jun/2026) da sua planilha "SERVIÇOS 2026" para o sistema. Deseja continuar?`))) return;
-
-  for(const item of SEED_DATA){
-    let cliente = state.clientes.find(c => c.nome.toLowerCase() === item.cliente.toLowerCase());
-    if(!cliente){
-      cliente = { id:uid(), nome:item.cliente, documento:'', ie:'', email:'', telefone:'', endereco:'', cidade:'', uf:'', cep:'', observacoes:item.notaCliente||'' };
-      state.clientes.push(cliente);
-    } else if(item.notaCliente && !cliente.observacoes){
-      cliente.observacoes = item.notaCliente;
-    }
-
-    const mesStr = String(item.mes).padStart(2,'0');
-    const dataEmissao = `2026-${mesStr}-01`;
-    const trabalho = {
-      id: uid(), clienteId: cliente.id, descricao: item.trabalho, valor: item.valor,
-      dataEmissao, vencimento: '', observacoes: item.notaTrabalho || ''
-    };
-    state.trabalhos.push(trabalho);
-
-    if(item.recebimentos){
-      item.recebimentos.forEach(r=>{
-        const rMesStr = String(r.mes).padStart(2,'0');
-        state.recebimentos.push({ id: uid(), trabalhoId: trabalho.id, valor: r.valor, data: `2026-${rMesStr}-01`, forma: 'Outro' });
-      });
-    } else if(item.recebido){
-      state.recebimentos.push({ id: uid(), trabalhoId: trabalho.id, valor: item.valor, data: dataEmissao, forma: 'Outro' });
-    }
-  }
-
-  const okSalvo = await saveAll();
-  if(!okSalvo){
-    render();
-    await showAlert('Houve uma falha ao salvar durante a importação (erro no armazenamento). Alguns dados podem não ter sido gravados — verifique as abas Clientes, Trabalhos e Recebimentos, e tente importar novamente se algo estiver faltando.');
-    return;
-  }
-  state.seedImportado = true;
-  await saveAll();
-  render();
-  await showAlert('Importação concluída! Confira os clientes marcados para revisão (Ademar Silvani, Dirceu Carneiro Neto e Oeste Forte) e o trabalho da Cooperfarms "Bahia Farm Show Pt1".');
-}
-
 /* ============ HELPERS ============ */
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 function formatBRL(n){
@@ -1147,16 +1065,6 @@ function renderPainel(){
     .sort((a,b)=> a.vencimento.localeCompare(b.vencimento))
     .slice(0,6);
 
-  const importBanner = !state.seedImportado ? `
-    <div class="card" style="margin-bottom:20px; display:flex; align-items:center; justify-content:space-between; gap:16px; border-color:var(--brass);">
-      <div>
-        <div class="serif" style="font-size:15px; margin-bottom:4px;">Dados da planilha "SERVIÇOS 2026" prontos para importar</div>
-        <div class="field-hint" style="margin:0;">36 lançamentos de janeiro a junho, já organizados por cliente conforme sua revisão.</div>
-      </div>
-      <button class="btn btn-primary" id="importar-seed" style="white-space:nowrap;">Importar agora</button>
-    </div>
-  ` : '';
-
   const diaHoje = now.getDate();
   const cartoesFechandoEmBreve = state.cartoes.filter(c=>{
     if(!c.diaFechamento) return false;
@@ -1208,7 +1116,6 @@ function renderPainel(){
   ` : `<div class="empty-state" style="padding:30px;">Sem recebimentos registrados ainda.</div>`;
 
   return `
-    ${importBanner}
     ${lembreteFaturaBanner}
     ${faturasPendentesBanner}
     <div class="grid grid-4" style="margin-bottom:28px;">
@@ -2813,8 +2720,6 @@ function showConfirm(msg){
 
 /* ============ EVENT WIRING ============ */
 function attachViewHandlers(){
-  const importarBtn = document.getElementById('importar-seed');
-  if(importarBtn) importarBtn.addEventListener('click', importarSeed);
   const backupBtn = document.getElementById('baixar-backup');
   if(backupBtn) backupBtn.addEventListener('click', baixarBackup);
   const backupDriveBtn = document.getElementById('backup-drive-agora');
