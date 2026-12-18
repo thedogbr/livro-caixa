@@ -44,5 +44,7 @@ Fazer junto com o dono, item a item, com aprovacao dele antes de gravar.
 - [ ] Publicar o app no Google (sair do modo de teste) para o login nao expirar a cada 7 dias.
 - [ ] **Modo demo/local com dados ficticios** (sem login Google), para desenvolver e testar sem tocar nos dados reais e sem depender da origem autorizada no OAuth.
 - [ ] Dividir o `index.html` em arquivos (estilos, dados, uma por aba) quando fizer sentido, mantendo o GitHub Pages sem build.
+- [x] Botao "Salvar copia no computador" (aba Relatorios): grava uma copia completa dos dados numa pasta local escolhida (D:\Livro Caixa Backup). Concluido em 17/12/2026.
+- [ ] Corrida no carregamento do login: o script do Google chama `initGis()` no `onload` e, se carregar antes do script principal, da `initGis is not defined` e o botao "Conectar ao Google Drive" pode ficar desabilitado ate recarregar. Chamar `initGis()` tambem no fim do script principal quando `window.google` ja existir.
 - [ ] Trocar os travessoes que ainda aparecem nos textos do app (cerca de 40 ocorrencias, em alertas, titulos e celulas vazias) por virgula, dois pontos ou ponto.
 - [ ] Testes automatizados das contas (saldo de trabalho, pro-labore, totais por mes) com dados ficticios.

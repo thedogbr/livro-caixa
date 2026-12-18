@@ -39,6 +39,7 @@ Se mudar `DRIVE_SCOPE`, o dono precisa limpar o localStorage (`localStorage.clea
 - O app Google esta em modo de teste: o login expira a cada cerca de 7 dias e so o e-mail do dono esta autorizado.
 - Navegador do dono e o Edge: a protecao contra rastreamento dele bloqueia o login silencioso do Google. Exige excecoes para `thedogbr.github.io` e `accounts.google.com`.
 - Teste local: a origem `localhost` provavelmente NAO esta autorizada no cliente OAuth, entao o login falha fora do endereco publicado. Ver BACKLOG ("modo demo").
+- Copia no computador: botao "Salvar copia no computador" (aba Relatorios, junto dos botoes de backup) grava `livro-caixa-copia-AAAA-MM-DD-HHhMM.json` numa pasta local escolhida pelo dono (ele usa `D:\Livro Caixa Backup`), pela File System Access API (Edge/Chrome). A pasta fica guardada no IndexedDB `livro-caixa-local` deste navegador; "Trocar pasta" escolhe outra. So grava no computador, nunca no Drive. Mesmo formato do arquivo de dados, mais `exportadoEm`.
 - Gravacao: `saveAll()` regrava o arquivo inteiro (ultima gravacao vence). Dois dispositivos abertos ao mesmo tempo podem sobrescrever um ao outro.
 
 ## Modelo de dados (`state` e o JSON do Drive)
@@ -61,7 +62,7 @@ Ao criar campo novo: ele deve ser opcional, com valor padrao no `bootAfterAuth()
 
 ## Mapa do codigo (`index.html`, secoes marcadas por `/* ============ NOME ============ */`)
 
-STATE, CONFIGURACAO DO GOOGLE DRIVE (login, `driveFetch`, `driveLoad`, `driveSave`, `bootAfterAuth`, `saveAll`), BACKUPS NO GOOGLE DRIVE, PASTA VIGIADA DE FATURAS (CSV), IMPORTACAO DE CSV DE FATURA, HELPERS, RENDER SHELL (`render()`), PAINEL, CLIENTES, CONSOLIDACAO DE ANIVERSARIOS/CASAMENTOS, TRABALHOS, RECEBIMENTOS, RELATORIOS, PRO-LABORE, DESPESAS, PDF, BACKUP, TAREFAS & AGENDA (Google Calendar), MODAL SHELL, EVENT WIRING (`attachViewHandlers`).
+STATE, CONFIGURACAO DO GOOGLE DRIVE (login, `driveFetch`, `driveLoad`, `driveSave`, `bootAfterAuth`, `saveAll`), BACKUPS NO GOOGLE DRIVE, PASTA VIGIADA DE FATURAS (CSV), IMPORTACAO DE CSV DE FATURA, HELPERS, RENDER SHELL (`render()`), PAINEL, CLIENTES, CONSOLIDACAO DE ANIVERSARIOS/CASAMENTOS, TRABALHOS, RECEBIMENTOS, RELATORIOS, PRO-LABORE, DESPESAS, PDF, BACKUP, COPIA NO COMPUTADOR (pasta local), TAREFAS & AGENDA (Google Calendar), MODAL SHELL, EVENT WIRING (`attachViewHandlers`).
 
 Use busca por nome de funcao em vez de numero de linha, que muda.
 

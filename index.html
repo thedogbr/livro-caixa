@@ -1931,7 +1931,11 @@ function renderRelatorios(){
 
     <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px;">
       <button class="btn btn-ghost" id="baixar-backup">Baixar backup completo (JSON)</button>
+      <button class="btn btn-ghost" id="copia-computador" title="Grava uma cópia dos dados na pasta do computador escolhida (ex.: D:\\Livro Caixa Backup)">Salvar cópia no computador</button>
       <button class="btn btn-primary" id="backup-drive-agora">Criar backup no Drive agora</button>
+    </div>
+    <div style="display:flex; justify-content:flex-end; margin-top:6px;">
+      <button class="btn btn-ghost" id="copia-computador-trocar" style="font-size:11.5px; padding:4px 8px;">Trocar pasta da cópia no computador</button>
     </div>
   `;
 }
@@ -2484,6 +2488,93 @@ function baixarBackup(){
   URL.revokeObjectURL(url);
 }
 
+/* ============ COPIA NO COMPUTADOR (pasta local) ============ */
+/* Grava uma copia dos dados numa pasta do computador escolhida pelo dono (ex.: D:\Livro Caixa Backup),
+   usando a File System Access API do navegador (Edge/Chrome). A pasta escolhida fica guardada no
+   IndexedDB deste navegador, entao so e preciso escolher na primeira vez. So grava no computador:
+   nao altera nada no Google Drive. */
+const PASTA_LOCAL_DB = 'livro-caixa-local';
+const PASTA_LOCAL_STORE = 'config';
+const PASTA_LOCAL_CHAVE = 'pastaBackup';
+
+function abrirBancoLocal(){
+  return new Promise((resolve, reject)=>{
+    const req = indexedDB.open(PASTA_LOCAL_DB, 1);
+    req.onupgradeneeded = ()=> req.result.createObjectStore(PASTA_LOCAL_STORE);
+    req.onsuccess = ()=> resolve(req.result);
+    req.onerror = ()=> reject(req.error);
+  });
+}
+async function lerPastaLocal(){
+  try{
+    const db = await abrirBancoLocal();
+    return await new Promise((resolve, reject)=>{
+      const req = db.transaction(PASTA_LOCAL_STORE).objectStore(PASTA_LOCAL_STORE).get(PASTA_LOCAL_CHAVE);
+      req.onsuccess = ()=> resolve(req.result || null);
+      req.onerror = ()=> reject(req.error);
+    });
+  }catch(e){ console.error('Falha ao ler a pasta local guardada', e); return null; }
+}
+async function guardarPastaLocal(handle){
+  try{
+    const db = await abrirBancoLocal();
+    await new Promise((resolve, reject)=>{
+      const tx = db.transaction(PASTA_LOCAL_STORE, 'readwrite');
+      tx.objectStore(PASTA_LOCAL_STORE).put(handle, PASTA_LOCAL_CHAVE);
+      tx.oncomplete = resolve; tx.onerror = ()=> reject(tx.error);
+    });
+  }catch(e){ console.error('Falha ao guardar a pasta local', e); }
+}
+
+async function escolherPastaLocal(){
+  await showAlert('Na próxima janela, escolha a pasta onde as cópias devem ficar (por exemplo D:\\Livro Caixa Backup) e clique em "Selecionar pasta". Depois, permita que o Livro-Caixa edite os arquivos dessa pasta. Isso só é pedido na primeira vez.');
+  const handle = await window.showDirectoryPicker({ id: 'livro-caixa-backup', mode: 'readwrite' });
+  await guardarPastaLocal(handle);
+  return handle;
+}
+
+async function salvarCopiaNoComputador(trocarPasta){
+  if(!window.showDirectoryPicker){
+    await showAlert('Este navegador não permite gravar direto numa pasta do computador. Use o Edge ou o Chrome, ou use o botão "Baixar backup completo (JSON)".');
+    return;
+  }
+  try{
+    let pasta = trocarPasta ? null : await lerPastaLocal();
+    if(pasta){
+      let perm = await pasta.queryPermission({ mode: 'readwrite' });
+      if(perm !== 'granted') perm = await pasta.requestPermission({ mode: 'readwrite' });
+      if(perm !== 'granted') pasta = null;
+    }
+    if(!pasta) pasta = await escolherPastaLocal();
+
+    const agora = new Date();
+    const pad = n=>String(n).padStart(2,'0');
+    const nomeArquivo = `livro-caixa-copia-${agora.getFullYear()}-${pad(agora.getMonth()+1)}-${pad(agora.getDate())}-${pad(agora.getHours())}h${pad(agora.getMinutes())}.json`;
+    const dados = {
+      exportadoEm: agora.toISOString(),
+      clientes: state.clientes, trabalhos: state.trabalhos,
+      recebimentos: state.recebimentos, contas: state.contas, tarefas: state.tarefas,
+      retiradas: state.retiradas, despesas: state.despesas, cartoes: state.cartoes,
+      arquivosImportadosCSV: state.arquivosImportadosCSV,
+      configProLabore: state.configProLabore, seedImportado: state.seedImportado
+    };
+    const arquivo = await pasta.getFileHandle(nomeArquivo, { create: true });
+    const gravador = await arquivo.createWritable();
+    await gravador.write(JSON.stringify(dados, null, 2));
+    await gravador.close();
+    await showAlert(`Cópia salva no computador: ${nomeArquivo}, dentro da pasta "${pasta.name}".`);
+  }catch(e){
+    if(e && e.name === 'AbortError') return; // o dono fechou a janela de escolha da pasta
+    console.error('Falha ao salvar cópia no computador', e);
+    if(e && e.name === 'NotFoundError'){
+      await showAlert('A pasta escolhida antes não foi encontrada (talvez tenha sido movida ou o disco esteja desconectado). Clique no botão de novo para escolher a pasta.');
+      await guardarPastaLocal(null);
+      return;
+    }
+    await showAlert('Não foi possível salvar a cópia no computador. Tente novamente ou use "Baixar backup completo (JSON)".');
+  }
+}
+
 /* ============ TAREFAS & AGENDA ============ */
 function renderTarefas(){
   const pendentes = state.tarefas.filter(t=>!t.feito).sort((a,b)=>(a.prazo||'9999').localeCompare(b.prazo||'9999'));
@@ -2724,6 +2815,10 @@ function attachViewHandlers(){
   if(backupBtn) backupBtn.addEventListener('click', baixarBackup);
   const backupDriveBtn = document.getElementById('backup-drive-agora');
   if(backupDriveBtn) backupDriveBtn.addEventListener('click', backupManualDrive);
+  const copiaPcBtn = document.getElementById('copia-computador');
+  if(copiaPcBtn) copiaPcBtn.addEventListener('click', ()=>salvarCopiaNoComputador(false));
+  const copiaPcTrocarBtn = document.getElementById('copia-computador-trocar');
+  if(copiaPcTrocarBtn) copiaPcTrocarBtn.addEventListener('click', ()=>salvarCopiaNoComputador(true));
   const irParaDespesasBtn = document.getElementById('ir-para-despesas');
   if(irParaDespesasBtn) irParaDespesasBtn.addEventListener('click', ()=>{ state.view = 'despesas'; render(); });
 
