@@ -22,6 +22,8 @@
   --moss-soft: rgba(134,168,121,.15);
   --rust: #C3705A;
   --rust-soft: rgba(195,112,90,.15);
+  --iris: #9DA9DC;
+  --iris-soft: rgba(157,169,220,.16);
   --line: rgba(237,231,216,.10);
   --line-strong: rgba(237,231,216,.22);
   --radius: 3px;
@@ -114,6 +116,8 @@ nav.tabs button.active .num-tag{ color: var(--brass); opacity:.8; }
   display:flex;
   align-items:baseline;
   justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px 24px;
 }
 .topbar h1{ font-family:'Fraunces', serif; font-weight:500; font-size:24px; }
 .topbar .date{ font-size:12px; color:var(--paper-dim); font-family:'IBM Plex Mono', monospace; }
@@ -188,6 +192,19 @@ tbody tr:last-child td{ border-bottom:none; }
 .tag.aberto{ background: var(--rust-soft); color: var(--rust); }
 .tag.atrasado{ background: var(--rust-soft); color: var(--rust); }
 .tag.a-vencer{ background: var(--brass-soft); color: var(--brass); }
+
+.tag.emp-junior{ background: var(--brass-soft); color: var(--brass); }
+.tag.emp-diana{ background: var(--iris-soft); color: var(--iris); }
+.empresa-sel{ display:flex; flex-wrap:wrap; gap:6px; }
+.empresa-sel button{
+  all:unset; cursor:pointer; padding:6px 14px; font-size:12.5px; color:var(--paper-dim);
+  border:1px solid var(--line-strong); border-radius:var(--radius);
+}
+.empresa-sel button:hover{ color:var(--paper); }
+.empresa-sel button:focus-visible{ outline:2px solid var(--brass); outline-offset:2px; }
+.empresa-sel button[aria-pressed="true"]{ background:var(--paper); border-color:var(--paper); color:var(--ink); font-weight:600; }
+.empresa-sel button[data-empresa="junior"][aria-pressed="true"]{ background:var(--brass); border-color:var(--brass); }
+.empresa-sel button[data-empresa="diana"][aria-pressed="true"]{ background:var(--iris); border-color:var(--iris); }
 
 th.sortable{ cursor:pointer; user-select:none; }
 th.sortable:hover{ color: var(--paper); }
@@ -365,6 +382,7 @@ select.month-select{
   <main class="main">
     <header class="topbar">
       <h1 id="view-title">Painel</h1>
+      <div class="empresa-sel" id="empresa-sel" role="group" aria-label="Empresa"></div>
       <div class="date" id="today"></div>
     </header>
     <div id="view"></div>
@@ -388,6 +406,9 @@ const state = {
   arquivosImportadosCSV: [],
   faturasPendentes: [],
   configProLabore: { percentualPadrao: 30, percentuais: {}, mesInicio: '' },
+  configProLaboreDiana: null,
+  empresasConfiguradas: false,
+  empresa: localStorage.getItem('lc-empresa') || 'todas',
   eventosCalendario: [],
   calendarioCarregado: false,
   ready: false,
@@ -572,13 +593,7 @@ async function ensureBackupsFolder(){
 
 async function criarArquivoBackupNoDrive(nomeArquivo){
   const pastaId = await ensureBackupsFolder();
-  const dados = {
-    exportadoEm: new Date().toISOString(),
-    clientes: state.clientes, trabalhos: state.trabalhos,
-    recebimentos: state.recebimentos, contas: state.contas, tarefas: state.tarefas,
-    retiradas: state.retiradas, despesas: state.despesas, cartoes: state.cartoes,
-    configProLabore: state.configProLabore
-  };
+  const dados = { exportadoEm: new Date().toISOString(), ...dadosParaSalvar() };
   const boundary = 'livrocaixa-backup-' + uid();
   const metadata = { name: nomeArquivo, parents: [pastaId], mimeType: 'application/json' };
   const body =
@@ -774,7 +789,7 @@ function abrirRevisaoImportacaoCSV(linhas, nomeArquivoOrigem){
     openModal(`
       <h2>Revisar importação${nomeArquivoOrigem ? ' — '+escapeHtml(nomeArquivoOrigem) : ''}</h2>
       <div class="field"><label>Cartão desta fatura *</label>
-        <select id="f-cartao-import">${state.cartoes.map(c=>`<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('')}</select>
+        <select id="f-cartao-import">${state.cartoes.map(c=>`<option value="${c.id}">${escapeHtml(contaRotulo(c))}</option>`).join('')}</select>
       </div>
       ${temPareados ? `<div class="field-hint" style="margin-bottom:6px; color:var(--moss);">Compras que foram estornadas na mesma fatura foram casadas automaticamente com o estorno e já vêm desmarcadas (se cancelam).</div>` : ''}
       ${temCreditos ? `<div class="field-hint warn" style="margin-bottom:10px;">Itens em vermelho são pagamentos de fatura ou estornos sem par encontrado (valor negativo) — vêm desmarcados por padrão.</div>` : ''}
@@ -811,7 +826,9 @@ function abrirRevisaoImportacaoCSV(linhas, nomeArquivoOrigem){
       const cartaoId = document.getElementById('f-cartao-import').value;
       const selecionados = itens.filter(l=>l.incluir);
       if(!selecionados.length){ await showAlert('Selecione ao menos uma despesa para importar.'); return; }
-      const novos = selecionados.map(l=>({ id:uid(), descricao:l.descricao, valor:l.valor, data:l.data, tipo:l.tipo, categoria:'', cartaoId, origem:'csv', arquivoOrigem: nomeArquivoOrigem||'' }));
+      const cartaoImport = state.cartoes.find(c=>c.id===cartaoId);
+      const empresaId = cartaoImport && cartaoImport.empresaId;
+      const novos = selecionados.map(l=>({ ...(empresaId ? { empresaId } : {}), id:uid(), descricao:l.descricao, valor:l.valor, data:l.data, tipo:l.tipo, categoria:'', cartaoId, origem:'csv', arquivoOrigem: nomeArquivoOrigem||'' }));
       const backupDespesas = state.despesas.slice();
       const backupArquivos = state.arquivosImportadosCSV.slice();
       state.despesas.push(...novos);
@@ -848,14 +865,24 @@ async function driveSave(data){
   }catch(e){ console.error('Falha ao salvar no Google Drive', e); return false; }
 }
 
-async function saveAll(){
-  const ok = await driveSave({
+// Tudo o que vai para o arquivo do Drive e para os backups. Campo novo no state: incluir aqui.
+function dadosParaSalvar(){
+  const dados = {
     clientes: state.clientes, trabalhos: state.trabalhos,
     recebimentos: state.recebimentos, contas: state.contas, tarefas: state.tarefas,
     retiradas: state.retiradas, despesas: state.despesas, cartoes: state.cartoes,
     arquivosImportadosCSV: state.arquivosImportadosCSV,
     configProLabore: state.configProLabore, seedImportado: state.seedImportado
-  });
+  };
+  if(state.empresasConfiguradas){
+    dados.empresasConfiguradas = true;
+    dados.configProLaboreDiana = state.configProLaboreDiana;
+  }
+  return dados;
+}
+
+async function saveAll(){
+  const ok = await driveSave(dadosParaSalvar());
   if(!ok){
     await showAlert('Não foi possível salvar no Google Drive agora. Verifique sua conexão com a internet e tente novamente — se o problema continuar, talvez seja preciso reconectar (recarregue a página e clique em Conectar ao Google Drive de novo).');
   }
@@ -880,6 +907,8 @@ async function bootAfterAuth(){
     state.arquivosImportadosCSV = data.arquivosImportadosCSV || [];
     state.configProLabore = migrarConfigProLabore(data.configProLabore);
     state.seedImportado = data.seedImportado || false;
+    state.empresasConfiguradas = data.empresasConfiguradas || false;
+    state.configProLaboreDiana = state.empresasConfiguradas ? migrarConfigProLabore(data.configProLaboreDiana) : null;
     state.ready = true;
     document.getElementById('app-loading').style.display = 'none';
     document.getElementById('app').style.display = 'flex';
@@ -1011,6 +1040,337 @@ function groupByMonth(lista, dateField){
   });
 }
 
+/* ============ EMPRESAS (Junior e Diana) ============ */
+/* Quem define a empresa e o TRABALHO; o recebimento segue o trabalho. Despesas e retiradas guardam a propria
+   empresa. Contas e cartoes pertencem a uma empresa e servem de sugestao. Clientes e tarefas sao compartilhados.
+   Enquanto state.empresasConfiguradas for false (antes da separacao), nada e filtrado e o seletor nao aparece. */
+const EMPRESAS = [ { id:'junior', nome:'Junior' }, { id:'diana', nome:'Diana' } ];
+
+function empresaNome(id){
+  const e = EMPRESAS.find(e=>e.id===id);
+  return e ? e.nome : 'Sem empresa';
+}
+function empresaAtiva(){
+  return state.empresasConfiguradas && EMPRESAS.some(e=>e.id===state.empresa) ? state.empresa : 'todas';
+}
+function daEmpresa(id, emp){
+  const e = emp || empresaAtiva();
+  return e === 'todas' || id === e;
+}
+function empresaDoRecebimento(r){
+  const t = state.trabalhos.find(t=>t.id===r.trabalhoId);
+  if(t) return t.empresaId;
+  const c = state.contas.find(c=>c.id===r.contaId); // recebimento sem trabalho: usa a empresa da conta
+  return c && c.empresaId;
+}
+function trabalhosVis(emp){ return state.trabalhos.filter(t=>daEmpresa(t.empresaId, emp)); }
+function recebimentosVis(emp){ return state.recebimentos.filter(r=>daEmpresa(empresaDoRecebimento(r), emp)); }
+function despesasVis(emp){ return state.despesas.filter(d=>daEmpresa(d.empresaId, emp)); }
+function retiradasVis(emp){ return state.retiradas.filter(r=>daEmpresa(r.empresaId, emp)); }
+function cartoesVis(emp){ return state.cartoes.filter(c=>daEmpresa(c.empresaId, emp)); }
+// Contas da empresa, mais as da outra que receberam algum destes valores (para os totais por conta fecharem)
+function contasVis(recebimentos){
+  return state.contas.filter(c=>daEmpresa(c.empresaId) || recebimentos.some(r=>r.contaId===c.id));
+}
+function configPL(emp){
+  return (emp || empresaAtiva()) === 'diana' ? state.configProLaboreDiana : state.configProLabore;
+}
+function definirConfigPL(cfg){
+  if(empresaAtiva() === 'diana') state.configProLaboreDiana = cfg; else state.configProLabore = cfg;
+}
+
+// Etiqueta mostrada nas listas quando as duas empresas aparecem juntas
+function tagEmpresa(id){
+  if(!state.empresasConfiguradas || empresaAtiva() !== 'todas') return '';
+  return `<span class="tag ${id ? 'emp-'+escapeHtml(id) : 'aberto'}">${escapeHtml(empresaNome(id))}</span>`;
+}
+function contaRotulo(c){ return state.empresasConfiguradas && c.empresaId ? `${c.nome} (${empresaNome(c.empresaId)})` : c.nome; }
+function rotuloEmpresaAtiva(){
+  if(!state.empresasConfiguradas) return '';
+  return empresaAtiva() === 'todas' ? 'Junior e Diana juntas · ' : `Empresa: ${empresaNome(empresaAtiva())} · `;
+}
+function sufixoEmpresaArquivo(){ return empresaAtiva() === 'todas' ? '' : empresaAtiva() + '-'; }
+
+function opcoesEmpresaHtml(selecionada){
+  return `<option value="">Selecione…</option>` + EMPRESAS.map(e=>`<option value="${e.id}" ${selecionada===e.id?'selected':''}>${escapeHtml(e.nome)}</option>`).join('');
+}
+function campoEmpresaHtml(idCampo, atual){
+  if(!state.empresasConfiguradas) return '';
+  const sel = atual || (empresaAtiva() !== 'todas' ? empresaAtiva() : '');
+  return `<div class="field"><label for="${idCampo}">Empresa *</label><select id="${idCampo}">${opcoesEmpresaHtml(sel)}</select></div>`;
+}
+function lerCampoEmpresa(idCampo, existing){
+  const el = document.getElementById(idCampo);
+  return el ? el.value : ((existing && existing.empresaId) || '');
+}
+// Usados em "Gerenciar contas" e "Gerenciar cartões"
+function seletorEmpresaLinha(i, atual){
+  if(!state.empresasConfiguradas) return '';
+  return `<select class="month-select" data-empresa-linha="${i}" aria-label="Empresa" style="width:100%; padding:9px 8px;">${opcoesEmpresaHtml(atual)}</select>`;
+}
+function ligarSeletoresEmpresaLinha(rascunho){
+  document.querySelectorAll('[data-empresa-linha]').forEach(el=>{
+    el.addEventListener('change', ()=>{ rascunho[Number(el.dataset.empresaLinha)].empresaId = el.value; });
+  });
+}
+function empresaPadraoNova(){
+  return empresaAtiva() !== 'todas' ? { empresaId: empresaAtiva() } : {};
+}
+
+function renderSeletorEmpresa(){
+  const el = document.getElementById('empresa-sel');
+  if(!state.ready || !state.empresasConfiguradas){ el.innerHTML = ''; return; }
+  const ativa = empresaAtiva();
+  el.innerHTML = [...EMPRESAS, { id:'todas', nome:'As duas juntas' }].map(e=>
+    `<button data-empresa="${e.id}" aria-pressed="${ativa===e.id}">${escapeHtml(e.nome)}</button>`).join('');
+  el.querySelectorAll('button').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      state.empresa = b.dataset.empresa;
+      localStorage.setItem('lc-empresa', state.empresa);
+      // Filtros de conta e cartão podem ser da outra empresa
+      state.filtroContaId = null; state.relatorio.filtroConta = null; state.despesasView.filtroCartao = '';
+      render();
+      const novo = document.querySelector(`#empresa-sel [data-empresa="${state.empresa}"]`);
+      if(novo) novo.focus();
+    });
+  });
+}
+
+function lancamentosSemEmpresa(){
+  return [state.trabalhos, state.despesas, state.retiradas].reduce((s,l)=>s+l.filter(x=>!x.empresaId).length, 0);
+}
+function avisoEmpresasHtml(){
+  if(!state.empresasConfiguradas){
+    if(state.view !== 'painel') return '';
+    return `
+      <div class="card" style="margin-bottom:20px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; border-color:var(--iris);">
+        <div style="flex:1 1 320px;">
+          <div class="serif" style="font-size:15px; margin-bottom:4px;">Separar as empresas Junior e Diana</div>
+          <div class="field-hint" style="margin:0;">Você confere a empresa de cada lançamento antigo antes de gravar. Um backup é feito antes.</div>
+        </div>
+        <button class="btn btn-primary" id="separar-empresas" style="white-space:nowrap;">Começar</button>
+      </div>`;
+  }
+  const n = lancamentosSemEmpresa();
+  if(!n) return '';
+  return `
+    <div class="filter-banner" style="gap:16px;">
+      <span>${n} lançamento(s) sem empresa. Eles só aparecem em "As duas juntas".</span>
+      <button id="separar-empresas">Escolher empresa</button>
+    </div>`;
+}
+
+function resumoPorEmpresaHtml(){
+  if(!state.empresasConfiguradas || empresaAtiva() !== 'todas') return '';
+  const agora = new Date();
+  return `
+    <div class="section-title"><span>Por empresa</span><span class="rule"></span></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); margin-bottom:28px;">
+      ${EMPRESAS.map(e=>{
+        const aberto = trabalhosVis(e.id).reduce((s,t)=>s+Math.max(0, trabalhoSaldo(t)), 0);
+        return `
+          <div class="card">
+            ${tagEmpresa(e.id)}
+            <div style="margin-top:12px;">Recebido este mês: <span class="num" style="color:var(--moss);">${formatBRL(recebidoDoMes(agora.getMonth(), agora.getFullYear(), e.id))}</span></div>
+            <div>Em aberto: <span class="num" style="color:var(--rust);">${formatBRL(aberto)}</span></div>
+          </div>`;
+      }).join('')}
+    </div>`;
+}
+
+// Aba Pró-labore com "As duas juntas": resumo de cada uma, sem somar (cada empresa tem seu percentual)
+function renderProLaboreJuntas(){
+  const { mes, ano } = state.prolabore;
+  const anoAtual = new Date().getFullYear();
+  return `
+    <div class="toolbar">
+      <div style="display:flex; gap:10px;">
+        <select class="month-select" id="sel-mes-pl">${MESES.map((m,i)=>`<option value="${i}" ${i===mes?'selected':''}>${m}</option>`).join('')}</select>
+        <select class="month-select" id="sel-ano-pl">${[anoAtual-1, anoAtual, anoAtual+1].map(a=>`<option value="${a}" ${a===ano?'selected':''}>${a}</option>`).join('')}</select>
+      </div>
+    </div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); margin-bottom:18px;">
+      ${EMPRESAS.map(e=>{
+        const valido = mesValidoParaProLabore(mes, ano, e.id);
+        const pct = percentualDoMes(mes, ano, e.id);
+        const recebido = recebidoDoMes(mes, ano, e.id);
+        const retirado = retiradoDoMes(mes, ano, e.id);
+        const sugerido = valido ? recebido*(pct/100) : 0;
+        return `
+          <div class="card stat brass">
+            ${tagEmpresa(e.id)}
+            <div class="label" style="margin-top:14px;">Sugerido (${pct}%)</div>
+            <div class="value num">${formatBRL(sugerido)}</div>
+            <div class="hint">Recebido no mês: ${formatBRL(recebido)}</div>
+            <div class="hint">Já retirado: ${formatBRL(retirado)}</div>
+            ${valido ? '' : `<div class="hint">Mês anterior ao início do controle desta empresa.</div>`}
+          </div>`;
+      }).join('')}
+    </div>
+    <div class="field-hint">Para registrar uma retirada ou mudar o percentual, escolha Junior ou Diana no topo.</div>
+  `;
+}
+
+/* ---------- Separação dos lançamentos antigos ---------- */
+function openSepararEmpresasModal(){
+  const palpite = x => x.empresaId || (/diana/i.test(x.nome) ? 'diana' : 'junior');
+  const contas = state.contas.map(c=>({ ...c, empresaId: palpite(c) }));
+  const cartoes = state.cartoes.map(c=>({ ...c, empresaId: palpite(c) }));
+  let linhas = [];
+
+  function linhasCadastro(lista, tipo){
+    return lista.map((c,i)=>`
+      <div class="field-row" style="grid-template-columns: 1fr 130px; align-items:center; margin-bottom:8px;">
+        <span>${escapeHtml(c.nome)}</span>
+        <select class="month-select" data-sep-${tipo}="${i}" aria-label="Empresa de ${escapeHtml(c.nome)}">${EMPRESAS.map(e=>`<option value="${e.id}" ${c.empresaId===e.id?'selected':''}>${e.nome}</option>`).join('')}</select>
+      </div>`).join('');
+  }
+
+  function passo1(){
+    openModal(`
+      <h2>Separar empresas: contas e cartões</h2>
+      <p class="field-hint" style="margin-bottom:16px;">Passo 1 de 2. Confira de quem é cada um. O app usa isso para sugerir a empresa dos lançamentos antigos.</p>
+      <div class="section-title"><span>Contas</span><span class="rule"></span></div>
+      ${linhasCadastro(contas, 'conta')}
+      ${cartoes.length ? `<div class="section-title" style="margin-top:18px;"><span>Cartões</span><span class="rule"></span></div>${linhasCadastro(cartoes, 'cartao')}` : ''}
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" id="cancelar">Cancelar</button>
+        <button class="btn btn-primary" id="continuar">Continuar</button>
+      </div>
+    `, { maxWidth: 560, fixo: true });
+    document.getElementById('cancelar').onclick = closeModal;
+    document.querySelectorAll('[data-sep-conta]').forEach(el=>{ el.onchange = ()=>{ contas[Number(el.dataset.sepConta)].empresaId = el.value; }; });
+    document.querySelectorAll('[data-sep-cartao]').forEach(el=>{ el.onchange = ()=>{ cartoes[Number(el.dataset.sepCartao)].empresaId = el.value; }; });
+    document.getElementById('continuar').onclick = ()=>{ montarLinhas(); passo2(); };
+  }
+
+  function montarLinhas(){
+    const escolhidas = {};
+    linhas.forEach(l=>{ if(l.manual) escolhidas[l.tipo+l.id] = l.empresaId; });
+    const empresaConta = id => (contas.find(c=>c.id===id) || {}).empresaId || '';
+    const empresaCartao = id => (cartoes.find(c=>c.id===id) || {}).empresaId || '';
+    const linha = (tipo, x, titulo, data, valor, sugestao, motivo)=>{
+      const manual = (tipo+x.id) in escolhidas;
+      return { tipo, id:x.id, titulo, data, valor, motivo, manual, sugestao,
+        empresaId: manual ? escolhidas[tipo+x.id] : (x.empresaId || sugestao) };
+    };
+    linhas = [
+      ...state.trabalhos.map(t=>{
+        const pagos = state.recebimentos.filter(r=>r.trabalhoId===t.id);
+        const empresas = [...new Set(pagos.map(r=>empresaConta(r.contaId)))];
+        const nomes = [...new Set(pagos.map(r=>contaNome(r.contaId)))].join(', ');
+        const clara = empresas.length===1 && empresas[0];
+        const motivo = !pagos.length ? 'Sem pagamento' : clara ? `Pago em ${nomes}` : empresas.length>1 ? `Pago em contas diferentes: ${nomes}` : 'Pagamento sem conta informada';
+        return linha('trabalho', t, trabalhoLabelSimples(t), t.dataEmissao, t.valor, clara || '', motivo);
+      }),
+      ...state.despesas.map(d=>{
+        const e = empresaCartao(d.cartaoId);
+        return linha('despesa', d, d.descricao, d.data, d.valor, e, e ? `Cartão ${cartaoNome(d.cartaoId)}` : 'Sem cartão');
+      }),
+      ...state.retiradas.map(r=>{
+        const e = empresaConta(r.contaId);
+        return linha('retirada', r, 'Retirada de pró-labore', r.data, r.valor, e, e ? `Saiu de ${contaNome(r.contaId)}` : 'Sem conta informada');
+      })
+    ];
+    // Quem precisa de escolha vem primeiro; a ordem fica fixa para a lista nao pular enquanto o dono escolhe
+    linhas.sort((a,b)=> (a.empresaId?1:0)-(b.empresaId?1:0) || (b.data||'').localeCompare(a.data||''));
+    linhas.forEach(l=>{ l.pendenteInicial = !l.empresaId; });
+  }
+  function trabalhoLabelSimples(t){ return `${clienteNome(t.clienteId)}: ${t.descricao}`; }
+
+  function passo2(){
+    const nomesTipo = { trabalho:'Trabalho', despesa:'Despesa', retirada:'Retirada' };
+    const tabela = itens => `
+      <div style="overflow-x:auto; border:1px solid var(--line); border-radius:var(--radius); margin-bottom:18px;">
+        <table style="min-width:600px;">
+          <thead><tr><th>Data</th><th>Lançamento</th><th>Valor</th><th>Empresa</th></tr></thead>
+          <tbody>${itens.map(l=>`
+            <tr>
+              <td class="mono" style="white-space:nowrap;">${formatDate(l.data)}</td>
+              <td>${escapeHtml(l.titulo)}<div class="field-hint" style="margin:0;">${nomesTipo[l.tipo]} · ${escapeHtml(l.motivo)}</div></td>
+              <td class="num" style="white-space:nowrap;">${formatBRL(l.valor)}</td>
+              <td><select class="month-select" data-sep-linha="${linhas.indexOf(l)}" aria-label="Empresa de ${escapeHtml(l.titulo)}">${opcoesEmpresaHtml(l.empresaId)}</select></td>
+            </tr>`).join('')}</tbody>
+        </table>
+      </div>`;
+    const pendentes = linhas.filter(l=>l.pendenteInicial), sugeridas = linhas.filter(l=>!l.pendenteInicial);
+    openModal(`
+      <h2>Separar empresas: lançamentos</h2>
+      <p class="field-hint" style="margin-bottom:16px;">Passo 2 de 2. Os recebimentos seguem a empresa do trabalho. Nada é gravado até você confirmar.</p>
+      ${pendentes.length ? `
+        <div class="section-title"><span>Você precisa escolher</span><span class="rule"></span><span class="badge-count">${pendentes.length}</span></div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+          ${EMPRESAS.map(e=>`<button class="btn btn-ghost" data-sep-restantes="${e.id}">Marcar os que faltam como ${e.nome}</button>`).join('')}
+        </div>
+        ${tabela(pendentes)}` : ''}
+      ${sugeridas.length ? `
+        <div class="section-title"><span>Sugestões para conferir</span><span class="rule"></span><span class="badge-count">${sugeridas.length}</span></div>
+        ${tabela(sugeridas)}` : ''}
+      <div class="field-hint" id="sep-resumo" aria-live="polite"></div>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" id="voltar">Voltar</button>
+        <button class="btn btn-ghost" id="cancelar">Cancelar</button>
+        <button class="btn btn-primary" id="confirmar-separacao">Confirmar e gravar</button>
+      </div>
+    `, { maxWidth: 820, fixo: true });
+    const resumo = ()=>{
+      const n = id => linhas.filter(l=>l.empresaId===id).length;
+      document.getElementById('sep-resumo').textContent = `Junior: ${n('junior')} · Diana: ${n('diana')} · Faltam: ${n('')}`;
+    };
+    resumo();
+    document.querySelectorAll('[data-sep-linha]').forEach(el=>{
+      el.onchange = ()=>{ const l = linhas[Number(el.dataset.sepLinha)]; l.empresaId = el.value; l.manual = true; resumo(); };
+    });
+    document.querySelectorAll('[data-sep-restantes]').forEach(b=>{
+      b.onclick = ()=>{
+        linhas.forEach((l,i)=>{
+          if(l.empresaId) return;
+          l.empresaId = b.dataset.sepRestantes; l.manual = true;
+          document.querySelector(`[data-sep-linha="${i}"]`).value = l.empresaId;
+        });
+        resumo();
+      };
+    });
+    document.getElementById('voltar').onclick = passo1;
+    document.getElementById('cancelar').onclick = closeModal;
+    document.getElementById('confirmar-separacao').onclick = gravar;
+  }
+
+  async function gravar(){
+    const faltam = linhas.filter(l=>!l.empresaId).length;
+    if(faltam){ await showAlert(`Ainda falta escolher a empresa de ${faltam} lançamento(s).`); return; }
+    const botao = document.getElementById('confirmar-separacao');
+    if(botao.dataset.ocupado) return;
+    botao.dataset.ocupado = '1'; botao.textContent = 'Gravando…';
+    const liberar = ()=>{ delete botao.dataset.ocupado; botao.textContent = 'Confirmar e gravar'; };
+
+    const agora = new Date(), pad = n=>String(n).padStart(2,'0');
+    const nomeBackup = `backup-antes-de-separar-empresas-${agora.getFullYear()}-${pad(agora.getMonth()+1)}-${pad(agora.getDate())}-${pad(agora.getHours())}h${pad(agora.getMinutes())}.json`;
+    let backupOk = false;
+    try{ backupOk = await criarArquivoBackupNoDrive(nomeBackup); }catch(e){ console.error(e); }
+    if(!backupOk){ liberar(); await showAlert('Não consegui fazer o backup no Drive, então nada foi alterado. Tente novamente.'); return; }
+
+    const campos = ['contas','cartoes','trabalhos','despesas','retiradas','configProLaboreDiana','empresasConfiguradas'];
+    const anterior = {};
+    campos.forEach(c=>{ anterior[c] = state[c]; });
+    const escolha = {};
+    linhas.forEach(l=>{ escolha[l.tipo+l.id] = l.empresaId; });
+    const marcar = (lista, tipo) => lista.map(x=>escolha[tipo+x.id] ? { ...x, empresaId: escolha[tipo+x.id] } : x);
+    state.contas = contas; state.cartoes = cartoes;
+    state.trabalhos = marcar(state.trabalhos, 'trabalho');
+    state.despesas = marcar(state.despesas, 'despesa');
+    state.retiradas = marcar(state.retiradas, 'retirada');
+    state.configProLaboreDiana = state.configProLaboreDiana || migrarConfigProLabore(null);
+    state.empresasConfiguradas = true;
+    const ok = await saveAll();
+    if(!ok){ Object.assign(state, anterior); liberar(); return; } // saveAll ja avisou o dono
+    closeModal(); render();
+    await showAlert(`Empresas separadas. Use os botões Junior, Diana e As duas juntas no topo. O backup de antes ficou no Drive, em Livro-Caixa/Backups: ${nomeBackup}.`);
+  }
+
+  passo1();
+}
+
 /* ============ RENDER SHELL ============ */
 function renderNav(){
   const nav = document.getElementById('nav');
@@ -1027,6 +1387,7 @@ function renderNav(){
 
 function render(){
   renderNav();
+  renderSeletorEmpresa();
   const titleMap = {painel:'Painel', clientes:'Clientes', trabalhos:'Trabalhos', recebimentos:'Recebimentos', relatorios:'Relatórios mensais', tarefas:'Tarefas & Agenda', prolabore:'Pró-labore', despesas:'Despesas'};
   document.getElementById('view-title').textContent = titleMap[state.view];
   document.getElementById('today').textContent = new Date().toLocaleDateString('pt-BR', { weekday:'long', day:'2-digit', month:'long', year:'numeric' });
@@ -1046,19 +1407,23 @@ function render(){
   if(state.view === 'prolabore') view.innerHTML = renderProLabore();
   if(state.view === 'despesas') view.innerHTML = renderDespesas();
 
+  view.insertAdjacentHTML('afterbegin', avisoEmpresasHtml());
+  const separarBtn = document.getElementById('separar-empresas');
+  if(separarBtn) separarBtn.addEventListener('click', openSepararEmpresasModal);
+
   attachViewHandlers();
 }
 
 /* ============ PAINEL ============ */
 function renderPainel(){
-  const abertos = state.trabalhos.filter(t => trabalhoSaldo(t) > 0.004);
+  const abertos = trabalhosVis().filter(t => trabalhoSaldo(t) > 0.004);
   const totalAberto = abertos.reduce((s,t)=>s+trabalhoSaldo(t),0);
   const now = new Date();
-  const recebidoMes = state.recebimentos.filter(r=>{
+  const recebidoMes = recebimentosVis().filter(r=>{
     const d = new Date(r.data+'T00:00:00');
     return d.getMonth()===now.getMonth() && d.getFullYear()===now.getFullYear();
   }).reduce((s,r)=>s+Number(r.valor),0);
-  const faturadoTotal = state.trabalhos.reduce((s,t)=>s+Number(t.valor),0);
+  const faturadoTotal = trabalhosVis().reduce((s,t)=>s+Number(t.valor),0);
 
   const proximos = abertos
     .filter(t=>t.vencimento)
@@ -1066,7 +1431,7 @@ function renderPainel(){
     .slice(0,6);
 
   const diaHoje = now.getDate();
-  const cartoesFechandoEmBreve = state.cartoes.filter(c=>{
+  const cartoesFechandoEmBreve = cartoesVis().filter(c=>{
     if(!c.diaFechamento) return false;
     const diff = c.diaFechamento - diaHoje;
     return diff>=0 && diff<=3;
@@ -1089,7 +1454,7 @@ function renderPainel(){
   ` : '';
 
   // Gráfico com todos os meses que tiveram recebimentos
-  const gruposRecebido = groupByMonth(state.recebimentos, 'data').reverse();
+  const gruposRecebido = groupByMonth(recebimentosVis(), 'data').reverse();
   const totais = gruposRecebido.map(g=>g.items.reduce((s,r)=>s+Number(r.valor),0));
   const maxValor = Math.max(1, ...totais);
   const chartHtml = gruposRecebido.length ? `
@@ -1132,7 +1497,7 @@ function renderPainel(){
       <div class="card stat brass">
         <div class="label">Clientes cadastrados</div>
         <div class="value num">${state.clientes.length}</div>
-        <div class="hint">${state.trabalhos.length} trabalho(s) no total</div>
+        <div class="hint">${trabalhosVis().length} trabalho(s) no total</div>
       </div>
       <div class="card stat">
         <div class="label">Faturado (histórico)</div>
@@ -1141,6 +1506,7 @@ function renderPainel(){
       </div>
     </div>
 
+    ${resumoPorEmpresaHtml()}
     <div class="section-title"><span>Recebido por mês</span><span class="rule"></span></div>
     <div class="card" style="margin-bottom:28px;">${chartHtml}</div>
 
@@ -1154,7 +1520,7 @@ function renderPainel(){
             return `
             <tr>
               <td>${escapeHtml(clienteNome(t.clienteId))}</td>
-              <td>${escapeHtml(t.descricao)}</td>
+              <td>${escapeHtml(t.descricao)} ${tagEmpresa(t.empresaId)}</td>
               <td class="mono">${formatDate(t.vencimento)} ${situacao ? `<span class="tag ${situacao}">${situacao==='atrasado'?'atrasado':'a vencer'}</span>` : ''}</td>
               <td class="num">${formatBRL(trabalhoSaldo(t))}</td>
               <td><span class="tag ${trabalhoStatus(t)}">${trabalhoStatus(t)}</span></td>
@@ -1324,7 +1690,7 @@ function openClienteModal(existing){
 /* ============ TRABALHOS ============ */
 function renderTrabalhos(){
   const q = state.buscaTrabalhos.toLowerCase();
-  let lista = state.trabalhos.filter(t => (t.descricao+clienteNome(t.clienteId)).toLowerCase().includes(q));
+  let lista = trabalhosVis().filter(t => (t.descricao+clienteNome(t.clienteId)).toLowerCase().includes(q));
   if(state.filtroClienteId) lista = lista.filter(t => t.clienteId === state.filtroClienteId);
   const grupos = groupByMonth(lista, 'dataEmissao');
   const { campo, dir } = state.ordenacao.trabalhos;
@@ -1353,7 +1719,7 @@ function renderTrabalhos(){
           return `
           <tr>
             <td>${escapeHtml(clienteNome(t.clienteId))}</td>
-            <td>${escapeHtml(t.descricao)}</td>
+            <td>${escapeHtml(t.descricao)} ${tagEmpresa(t.empresaId)}</td>
             <td class="num">${formatBRL(t.valor)}</td>
             <td class="num">${formatBRL(trabalhoRecebido(t.id))}</td>
             <td class="num">${formatBRL(trabalhoSaldo(t))}</td>
@@ -1407,6 +1773,7 @@ function trabalhoFormHtml(t){
   t = t || {};
   const opcoesClientes = state.clientes.map(c=>`<option value="${c.id}" ${t.clienteId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('');
   return `
+    ${campoEmpresaHtml('f-empresa', t.empresaId)}
     <div class="field"><label>Cliente *</label><select id="f-cliente">${opcoesClientes}</select></div>
     <div class="field"><label>Descrição do trabalho *</label><input id="f-descricao" value="${escapeHtml(t.descricao)||''}" placeholder="Ex: Consultoria mês de julho"></div>
     <div class="field-row">
@@ -1437,7 +1804,10 @@ function openTrabalhoModal(existing){
     if(!clienteId || !descricao || isNaN(valor) || valor<=0 || !dataEmissao){
       await showAlert('Preencha cliente, descrição, valor e data de emissão.'); return;
     }
+    const empresaId = lerCampoEmpresa('f-empresa', existing);
+    if(state.empresasConfiguradas && !empresaId){ await showAlert('Escolha a empresa do trabalho.'); return; }
     const data = {
+      ...(empresaId ? { empresaId } : {}),
       id: isEdit? existing.id : uid(),
       clienteId, descricao, valor, dataEmissao,
       vencimento: document.getElementById('f-vencimento').value || '',
@@ -1462,7 +1832,7 @@ function openTrabalhoModal(existing){
 
 /* ============ RECEBIMENTOS ============ */
 function renderRecebimentos(){
-  let lista = state.recebimentos.slice();
+  let lista = recebimentosVis();
   if(state.filtroClienteId){
     lista = lista.filter(r=>{
       const t = state.trabalhos.find(t=>t.id===r.trabalhoId);
@@ -1482,7 +1852,7 @@ function renderRecebimentos(){
   }
   const totalBusca = lista.reduce((s,r)=>s+Number(r.valor),0);
   const grupos = groupByMonth(lista, 'data');
-  const trabalhosDisponiveis = state.trabalhos.length > 0;
+  const trabalhosDisponiveis = trabalhosVis().length > 0;
   const { campo, dir } = state.ordenacao.recebimentos;
 
   function th(label, campoOrdenar, ascPadrao){
@@ -1508,7 +1878,7 @@ function renderRecebimentos(){
           return `
           <tr>
             <td class="mono">${formatDate(r.data)}</td>
-            <td>${trabalho ? escapeHtml(trabalhoLabel(trabalho)) : '(trabalho removido)'}</td>
+            <td>${trabalho ? escapeHtml(trabalhoLabel(trabalho)) : '(trabalho removido)'} ${tagEmpresa(empresaDoRecebimento(r))}</td>
             <td>${escapeHtml(contaNome(r.contaId))}</td>
             <td>${escapeHtml(r.forma)}</td>
             <td class="num">${formatBRL(r.valor)}</td>
@@ -1526,7 +1896,7 @@ function renderRecebimentos(){
   }
 
   const clienteFiltrado = state.filtroClienteId ? state.clientes.find(c=>c.id===state.filtroClienteId) : null;
-  const opcoesFiltroConta = state.contas.map(c=>`<option value="${c.id}" ${state.filtroContaId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('');
+  const opcoesFiltroConta = contasVis(recebimentosVis()).map(c=>`<option value="${c.id}" ${state.filtroContaId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('');
 
   return `
     <div class="toolbar">
@@ -1571,8 +1941,9 @@ function openContasModal(){
       <h2>Gerenciar contas</h2>
       <div id="lista-contas">
         ${rascunho.map((c,i)=>`
-          <div class="field-row" style="grid-template-columns: 1fr auto; align-items:center; margin-bottom:10px;">
+          <div class="field-row" style="grid-template-columns: 1fr ${state.empresasConfiguradas?'110px ':''}auto; align-items:center; margin-bottom:10px;">
             <input class="conta-nome-input" data-idx="${i}" value="${escapeHtml(c.nome)}">
+            ${seletorEmpresaLinha(i, c.empresaId)}
             <button class="icon-btn danger" data-remover-conta="${i}" style="margin-left:8px;">Excluir</button>
           </div>
         `).join('') || '<div class="field-hint">Nenhuma conta cadastrada ainda.</div>'}
@@ -1591,12 +1962,13 @@ function openContasModal(){
       const input = document.getElementById('nova-conta-nome');
       const nome = input.value.trim();
       if(!nome) return;
-      rascunho.push({ id: uid(), nome });
+      rascunho.push({ id: uid(), nome, ...empresaPadraoNova() });
       desenhar();
     };
     document.querySelectorAll('.conta-nome-input').forEach(inp=>{
       inp.addEventListener('input', ()=>{ rascunho[Number(inp.dataset.idx)].nome = inp.value; });
     });
+    ligarSeletoresEmpresaLinha(rascunho);
     document.querySelectorAll('[data-remover-conta]').forEach(b=>{
       b.addEventListener('click', async ()=>{
         const idx = Number(b.dataset.removerConta);
@@ -1612,6 +1984,7 @@ function openContasModal(){
     });
     document.getElementById('salvar-contas').onclick = async ()=>{
       if(rascunho.some(c=>!c.nome.trim())){ await showAlert('O nome da conta não pode ficar em branco.'); return; }
+      if(state.empresasConfiguradas && rascunho.some(c=>!c.empresaId)){ await showAlert('Escolha a empresa de cada conta.'); return; }
       const backup = state.contas.slice();
       state.contas = rascunho;
       const ok = await saveAll();
@@ -1684,9 +2057,10 @@ function openCartoesModal(){
       <h2>Gerenciar cartões</h2>
       <div id="lista-cartoes">
         ${rascunho.map((c,i)=>`
-          <div class="field-row" style="grid-template-columns: 1fr 110px auto; align-items:center; margin-bottom:10px;">
+          <div class="field-row" style="grid-template-columns: 1fr 90px ${state.empresasConfiguradas?'110px ':''}auto; align-items:center; margin-bottom:10px;">
             <input class="cartao-nome-input" data-idx="${i}" value="${escapeHtml(c.nome)}" placeholder="Ex: Nubank Roxinho">
             <input class="cartao-dia-input" data-idx="${i}" type="number" min="1" max="31" value="${c.diaFechamento||''}" placeholder="Dia fecha">
+            ${seletorEmpresaLinha(i, c.empresaId)}
             <button class="icon-btn danger" data-remover-cartao="${i}" style="margin-left:8px;">Excluir</button>
           </div>
         `).join('') || '<div class="field-hint">Nenhum cartão cadastrado ainda.</div>'}
@@ -1708,7 +2082,7 @@ function openCartoesModal(){
       const diaInput = document.getElementById('novo-cartao-dia');
       const nome = nomeInput.value.trim();
       if(!nome) return;
-      rascunho.push({ id: uid(), nome, diaFechamento: diaInput.value ? Number(diaInput.value) : null });
+      rascunho.push({ id: uid(), nome, diaFechamento: diaInput.value ? Number(diaInput.value) : null, ...empresaPadraoNova() });
       desenhar();
     };
     document.querySelectorAll('.cartao-nome-input').forEach(inp=>{
@@ -1717,6 +2091,7 @@ function openCartoesModal(){
     document.querySelectorAll('.cartao-dia-input').forEach(inp=>{
       inp.addEventListener('input', ()=>{ rascunho[Number(inp.dataset.idx)].diaFechamento = inp.value ? Number(inp.value) : null; });
     });
+    ligarSeletoresEmpresaLinha(rascunho);
     document.querySelectorAll('[data-remover-cartao]').forEach(b=>{
       b.addEventListener('click', async ()=>{
         const idx = Number(b.dataset.removerCartao);
@@ -1732,6 +2107,7 @@ function openCartoesModal(){
     });
     document.getElementById('salvar-cartoes').onclick = async ()=>{
       if(rascunho.some(c=>!c.nome.trim())){ await showAlert('O nome do cartão não pode ficar em branco.'); return; }
+      if(state.empresasConfiguradas && rascunho.some(c=>!c.empresaId)){ await showAlert('Escolha a empresa de cada cartão.'); return; }
       const backup = state.cartoes.slice();
       state.cartoes = rascunho;
       const ok = await saveAll();
@@ -1744,9 +2120,10 @@ function openCartoesModal(){
 
 function openRecebimentoModal(prefillTrabalhoId, existing){
   const isEdit = !!existing;
-  const abertos = state.trabalhos.filter(t=>trabalhoSaldo(t) > 0.004);
-  const outros = state.trabalhos.filter(t=>trabalhoSaldo(t) <= 0.004);
   const selecionadoId = isEdit ? existing.trabalhoId : prefillTrabalhoId;
+  const disponiveis = state.trabalhos.filter(t=>daEmpresa(t.empresaId) || t.id===selecionadoId);
+  const abertos = disponiveis.filter(t=>trabalhoSaldo(t) > 0.004);
+  const outros = disponiveis.filter(t=>trabalhoSaldo(t) <= 0.004);
   const opcoes = [
     ...abertos.map(t=>`<option value="${t.id}" ${t.id===selecionadoId?'selected':''}>${escapeHtml(trabalhoLabel(t))} — saldo ${formatBRL(trabalhoSaldo(t))}</option>`),
     ...outros.map(t=>`<option value="${t.id}" ${t.id===selecionadoId?'selected':''}>${escapeHtml(trabalhoLabel(t))} — quitado</option>`)
@@ -1765,13 +2142,14 @@ function openRecebimentoModal(prefillTrabalhoId, existing){
       <div class="field"><label>Conta *</label>
         <select id="f-conta">
           <option value="">Selecione…</option>
-          ${state.contas.map(c=>`<option value="${c.id}" ${isEdit && existing.contaId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('')}
+          ${state.contas.map(c=>`<option value="${c.id}" ${isEdit && existing.contaId===c.id?'selected':''}>${escapeHtml(contaRotulo(c))}</option>`).join('')}
         </select>
       </div>
       <div class="field"><label>Forma de pagamento</label>
         <select id="f-forma">${FORMAS_PAGAMENTO.map(f=>`<option value="${f}" ${isEdit && existing.forma===f?'selected':''}>${f}</option>`).join('')}</select>
       </div>
     </div>
+    <div class="field-hint" id="aviso-conta-empresa" style="color:var(--brass); margin:0;" aria-live="polite"></div>
     <div class="dialog-actions">
       <button class="btn btn-ghost" id="cancelar">Cancelar</button>
       <button class="btn btn-primary" id="salvar">Salvar</button>
@@ -1786,8 +2164,18 @@ function openRecebimentoModal(prefillTrabalhoId, existing){
       hint.textContent = `Saldo em aberto atual: ${formatBRL(saldoAtual)}`;
     }
   }
-  selectTrabalho.onchange = updateHint;
-  updateHint();
+  const selectConta = document.getElementById('f-conta');
+  function updateAvisoConta(){
+    const t = state.trabalhos.find(t=>t.id===selectTrabalho.value);
+    const c = state.contas.find(c=>c.id===selectConta.value);
+    const diferente = state.empresasConfiguradas && t && c && t.empresaId && c.empresaId && t.empresaId !== c.empresaId;
+    document.getElementById('aviso-conta-empresa').textContent = diferente
+      ? `Atenção: esta conta é da empresa ${empresaNome(c.empresaId)}, mas o trabalho é da empresa ${empresaNome(t.empresaId)}. O valor vai contar para ${empresaNome(t.empresaId)}.`
+      : '';
+  }
+  selectTrabalho.onchange = ()=>{ updateHint(); updateAvisoConta(); };
+  selectConta.onchange = updateAvisoConta;
+  updateHint(); updateAvisoConta();
 
   document.getElementById('cancelar').onclick = closeModal;
   document.getElementById('salvar').onclick = async ()=>{
@@ -1835,19 +2223,19 @@ function renderRelatorios(){
 
   if(modo === 'anual') return renderRelatorioAnual(toggleModo, opcoesAno);
 
-  const recebimentosMes = state.recebimentos.filter(r=>{
+  const recebimentosMes = recebimentosVis().filter(r=>{
     const d = new Date(r.data+'T00:00:00');
     return d.getMonth()===mes && d.getFullYear()===ano;
   }).sort((a,b)=>a.data.localeCompare(b.data));
   const totalRecebidoMes = recebimentosMes.reduce((s,r)=>s+Number(r.valor),0);
 
-  const trabalhosMes = state.trabalhos.filter(t=>{
+  const trabalhosMes = trabalhosVis().filter(t=>{
     const d = new Date(t.dataEmissao+'T00:00:00');
     return d.getMonth()===mes && d.getFullYear()===ano;
   }).sort((a,b)=>a.dataEmissao.localeCompare(b.dataEmissao));
   const totalFaturadoMes = trabalhosMes.reduce((s,t)=>s+Number(t.valor),0);
 
-  const emAberto = state.trabalhos.filter(t=>{
+  const emAberto = trabalhosVis().filter(t=>{
     const d = new Date(t.dataEmissao+'T00:00:00');
     return d.getMonth()===mes && d.getFullYear()===ano && trabalhoSaldo(t)>0.004;
   }).sort((a,b)=>(a.vencimento||'9999').localeCompare(b.vencimento||'9999'));
@@ -1869,7 +2257,7 @@ function renderRelatorios(){
       <div class="ticket-head">
         <div>
           <div class="titulo">Extrato — ${MESES[mes]} de ${ano}</div>
-          <div class="periodo">gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
+          <div class="periodo">${rotuloEmpresaAtiva()}gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
         </div>
       </div>
       <div class="ticket-nums">
@@ -1881,7 +2269,7 @@ function renderRelatorios(){
 
     <div class="section-title"><span>Recebido por conta em ${MESES[mes]}</span><span class="rule"></span></div>
     <div class="grid grid-4" style="margin-bottom:28px;">
-      ${state.contas.map(c=>{
+      ${contasVis(recebimentosMes).map(c=>{
         const totalConta = recebimentosMes.filter(r=>r.contaId===c.id).reduce((s,r)=>s+Number(r.valor),0);
         return `
           <div class="card stat">
@@ -1899,7 +2287,7 @@ function renderRelatorios(){
         <tbody>
         ${recebimentosMes.length ? recebimentosMes.map(r=>{
           const t = state.trabalhos.find(t=>t.id===r.trabalhoId);
-          return `<tr><td class="mono">${formatDate(r.data)}</td><td>${t?escapeHtml(trabalhoLabel(t)):'—'}</td><td>${escapeHtml(contaNome(r.contaId))}</td><td>${escapeHtml(r.forma)}</td><td class="num">${formatBRL(r.valor)}</td></tr>`;
+          return `<tr><td class="mono">${formatDate(r.data)}</td><td>${t?escapeHtml(trabalhoLabel(t)):'—'} ${tagEmpresa(empresaDoRecebimento(r))}</td><td>${escapeHtml(contaNome(r.contaId))}</td><td>${escapeHtml(r.forma)}</td><td class="num">${formatBRL(r.valor)}</td></tr>`;
         }).join('') : `<tr class="empty-row"><td colspan="5">Nenhum recebimento neste período.</td></tr>`}
         </tbody>
       </table>
@@ -1911,7 +2299,7 @@ function renderRelatorios(){
         <thead><tr><th>Cliente</th><th>Descrição</th><th>Emissão</th><th>Valor</th><th>Status</th></tr></thead>
         <tbody>
         ${trabalhosMes.length ? trabalhosMes.map(t=>`
-          <tr><td>${escapeHtml(clienteNome(t.clienteId))}</td><td>${escapeHtml(t.descricao)}</td><td class="mono">${formatDate(t.dataEmissao)}</td><td class="num">${formatBRL(t.valor)}</td><td><span class="tag ${trabalhoStatus(t)}">${trabalhoStatus(t)}</span></td></tr>
+          <tr><td>${escapeHtml(clienteNome(t.clienteId))}</td><td>${escapeHtml(t.descricao)} ${tagEmpresa(t.empresaId)}</td><td class="mono">${formatDate(t.dataEmissao)}</td><td class="num">${formatBRL(t.valor)}</td><td><span class="tag ${trabalhoStatus(t)}">${trabalhoStatus(t)}</span></td></tr>
         `).join('') : `<tr class="empty-row"><td colspan="5">Nenhum trabalho emitido neste período.</td></tr>`}
         </tbody>
       </table>
@@ -1923,7 +2311,7 @@ function renderRelatorios(){
         <thead><tr><th>Cliente</th><th>Trabalho</th><th>Vencimento</th><th>Saldo em aberto</th></tr></thead>
         <tbody>
         ${emAberto.length ? emAberto.map(t=>`
-          <tr><td>${escapeHtml(clienteNome(t.clienteId))}</td><td>${escapeHtml(t.descricao)}</td><td class="mono">${formatDate(t.vencimento)}</td><td class="num">${formatBRL(trabalhoSaldo(t))}</td></tr>
+          <tr><td>${escapeHtml(clienteNome(t.clienteId))}</td><td>${escapeHtml(t.descricao)} ${tagEmpresa(t.empresaId)}</td><td class="mono">${formatDate(t.vencimento)}</td><td class="num">${formatBRL(trabalhoSaldo(t))}</td></tr>
         `).join('') : `<tr class="empty-row"><td colspan="4">Nenhum trabalho de ${MESES[mes]} está em aberto.</td></tr>`}
         </tbody>
       </table>
@@ -1943,14 +2331,14 @@ function renderRelatorios(){
 function renderRelatorioAnual(toggleModo, opcoesAno){
   const { ano, filtroConta } = state.relatorio;
 
-  const recebimentosAnoTodos = state.recebimentos.filter(r=>{
+  const recebimentosAnoTodos = recebimentosVis().filter(r=>{
     const d = new Date(r.data+'T00:00:00');
     return d.getFullYear()===ano;
   });
   const recebimentosAnoFiltrados = filtroConta ? recebimentosAnoTodos.filter(r=>r.contaId===filtroConta) : recebimentosAnoTodos;
   const totalRecebidoAno = recebimentosAnoFiltrados.reduce((s,r)=>s+Number(r.valor),0);
 
-  const trabalhosAno = state.trabalhos.filter(t=>{
+  const trabalhosAno = trabalhosVis().filter(t=>{
     const d = new Date(t.dataEmissao+'T00:00:00');
     return d.getFullYear()===ano;
   });
@@ -1971,7 +2359,7 @@ function renderRelatorioAnual(toggleModo, opcoesAno){
     }
   }
 
-  const opcoesContaFiltro = state.contas.map(c=>`<option value="${c.id}" ${filtroConta===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('');
+  const opcoesContaFiltro = contasVis(recebimentosAnoTodos).map(c=>`<option value="${c.id}" ${filtroConta===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('');
 
   return `
     <div class="toolbar">
@@ -1989,7 +2377,7 @@ function renderRelatorioAnual(toggleModo, opcoesAno){
       <div class="ticket-head">
         <div>
           <div class="titulo">Extrato anual — ${ano}</div>
-          <div class="periodo">${filtroConta ? escapeHtml(contaNome(filtroConta)) : 'Todas as contas'} · gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
+          <div class="periodo">${rotuloEmpresaAtiva()}${filtroConta ? escapeHtml(contaNome(filtroConta)) : 'Todas as contas'} · gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
         </div>
       </div>
       <div class="ticket-nums">
@@ -2001,7 +2389,7 @@ function renderRelatorioAnual(toggleModo, opcoesAno){
 
     <div class="section-title"><span>Recebido por conta em ${ano}</span><span class="rule"></span></div>
     <div class="grid grid-4" style="margin-bottom:28px;">
-      ${state.contas.map(c=>{
+      ${contasVis(recebimentosAnoTodos).map(c=>{
         const totalConta = recebimentosAnoTodos.filter(r=>r.contaId===c.id).reduce((s,r)=>s+Number(r.valor),0);
         return `
           <div class="card stat ${filtroConta===c.id?'brass':''}">
@@ -2029,34 +2417,35 @@ function renderRelatorioAnual(toggleModo, opcoesAno){
 }
 
 /* ============ PRÓ-LABORE ============ */
-function recebidoDoMes(mes, ano){
-  return state.recebimentos.filter(r=>{
+function recebidoDoMes(mes, ano, emp){
+  return recebimentosVis(emp).filter(r=>{
     const d = new Date(r.data+'T00:00:00');
     return d.getMonth()===mes && d.getFullYear()===ano;
   }).reduce((s,r)=>s+Number(r.valor),0);
 }
-function retiradoDoMes(mes, ano){
-  return state.retiradas.filter(r=>{
+function retiradoDoMes(mes, ano, emp){
+  return retiradasVis(emp).filter(r=>{
     const d = new Date(r.data+'T00:00:00');
     return d.getMonth()===mes && d.getFullYear()===ano;
   }).reduce((s,r)=>s+Number(r.valor),0);
 }
 
-function percentualDoMes(mes, ano){
+function percentualDoMes(mes, ano, emp){
   const key = mesAnoKey(mes, ano);
-  const p = state.configProLabore.percentuais[key];
-  return p !== undefined ? p : state.configProLabore.percentualPadrao;
+  const p = configPL(emp).percentuais[key];
+  return p !== undefined ? p : configPL(emp).percentualPadrao;
 }
-function mesValidoParaProLabore(mes, ano){
+function mesValidoParaProLabore(mes, ano, emp){
   const key = mesAnoKey(mes, ano);
-  return !state.configProLabore.mesInicio || key >= state.configProLabore.mesInicio;
+  return !configPL(emp).mesInicio || key >= configPL(emp).mesInicio;
 }
 
 function renderProLabore(){
+  if(state.empresasConfiguradas && empresaAtiva()==='todas') return renderProLaboreJuntas();
   const { mes, ano } = state.prolabore;
   const chaveMes = mesAnoKey(mes, ano);
   const percentual = percentualDoMes(mes, ano);
-  const temOverride = state.configProLabore.percentuais[chaveMes] !== undefined;
+  const temOverride = configPL().percentuais[chaveMes] !== undefined;
   const valido = mesValidoParaProLabore(mes, ano);
 
   const recebidoMes = recebidoDoMes(mes, ano);
@@ -2070,17 +2459,17 @@ function renderProLabore(){
   const opcoesAno = [anoAtual-1, anoAtual, anoAtual+1].map(a=>`<option value="${a}" ${a===ano?'selected':''}>${a}</option>`).join('');
   const opcoesMes = MESES.map((m,i)=>`<option value="${i}" ${i===mes?'selected':''}>${m}</option>`).join('');
 
-  const retiradasMes = state.retiradas.filter(r=>{
+  const retiradasMes = retiradasVis().filter(r=>{
     const d = new Date(r.data+'T00:00:00');
     return d.getMonth()===mes && d.getFullYear()===ano;
   }).sort((a,b)=>b.data.localeCompare(a.data));
 
   // Histórico: retirado x sugerido por mês, só a partir do mês de início
   const chaves = {};
-  state.recebimentos.forEach(r=>{ chaves[r.data.slice(0,7)] = true; });
-  state.retiradas.forEach(r=>{ chaves[r.data.slice(0,7)] = true; });
+  recebimentosVis().forEach(r=>{ chaves[r.data.slice(0,7)] = true; });
+  retiradasVis().forEach(r=>{ chaves[r.data.slice(0,7)] = true; });
   const historico = Object.keys(chaves)
-    .filter(key => !state.configProLabore.mesInicio || key >= state.configProLabore.mesInicio)
+    .filter(key => !configPL().mesInicio || key >= configPL().mesInicio)
     .sort()
     .map(key=>{
       const [a,m] = key.split('-').map(Number);
@@ -2104,9 +2493,9 @@ function renderProLabore(){
 
     <div class="field-hint" style="margin-bottom:18px;">
       Percentual padrão para meses sem personalização:
-      <input type="number" id="pl-percentual-padrao" min="0" max="100" step="1" value="${state.configProLabore.percentualPadrao}" style="width:56px; background:var(--ink-3); border:1px solid var(--line); border-radius:var(--radius); padding:3px 6px; color:var(--paper); text-align:center; margin:0 4px;">%
+      <input type="number" id="pl-percentual-padrao" min="0" max="100" step="1" value="${configPL().percentualPadrao}" style="width:56px; background:var(--ink-3); border:1px solid var(--line); border-radius:var(--radius); padding:3px 6px; color:var(--paper); text-align:center; margin:0 4px;">%
       <button class="btn btn-ghost" id="salvar-percentual-padrao" style="padding:4px 10px; font-size:11px;">Salvar padrão</button>
-      &nbsp;·&nbsp; Controle de pró-labore válido a partir de <strong>${MESES[Number(state.configProLabore.mesInicio.split('-')[1])-1]}/${state.configProLabore.mesInicio.split('-')[0]}</strong>
+      &nbsp;·&nbsp; Controle de pró-labore válido a partir de <strong>${MESES[Number(configPL().mesInicio.split('-')[1])-1]}/${configPL().mesInicio.split('-')[0]}</strong>
       <button class="btn btn-ghost" id="alterar-mes-inicio" style="padding:4px 10px; font-size:11px; margin-left:6px;">Alterar</button>
     </div>
 
@@ -2120,7 +2509,7 @@ function renderProLabore(){
       <div class="ticket-head">
         <div>
           <div class="titulo">Pró-labore — ${MESES[mes]} de ${ano}</div>
-          <div class="periodo">${valido ? `${percentual}% do recebido no mês` : 'fora do período de controle'}</div>
+          <div class="periodo">${rotuloEmpresaAtiva()}${valido ? `${percentual}% do recebido no mês` : 'fora do período de controle'}</div>
         </div>
       </div>
       <div class="ticket-nums">
@@ -2174,7 +2563,7 @@ function renderProLabore(){
 
 function openRetiradaModal(existing){
   const isEdit = !!existing;
-  const opcoesContas = state.contas.map(c=>`<option value="${c.id}" ${isEdit && existing.contaId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('');
+  const opcoesContas = state.contas.map(c=>`<option value="${c.id}" ${isEdit && existing.contaId===c.id?'selected':''}>${escapeHtml(contaRotulo(c))}</option>`).join('');
   openModal(`
     <h2>${isEdit ? 'Editar retirada' : 'Registrar retirada de pró-labore'}</h2>
     <div class="field-row">
@@ -2197,12 +2586,14 @@ function openRetiradaModal(existing){
     if(isNaN(valor) || valor<=0 || !data || !contaId){
       await showAlert('Preencha valor, data e conta de origem.'); return;
     }
+    const empresaId = (existing && existing.empresaId) || (empresaAtiva()!=='todas' ? empresaAtiva() : '');
+    const extraEmpresa = empresaId ? { empresaId } : {};
     const backup = state.retiradas.slice();
     if(isEdit){
       const idx = state.retiradas.findIndex(r=>r.id===existing.id);
-      state.retiradas[idx] = { id: existing.id, valor, data, contaId, observacoes };
+      state.retiradas[idx] = { ...extraEmpresa, id: existing.id, valor, data, contaId, observacoes };
     } else {
-      state.retiradas.push({ id: uid(), valor, data, contaId, observacoes });
+      state.retiradas.push({ ...extraEmpresa, id: uid(), valor, data, contaId, observacoes });
     }
     const ok = await saveAll();
     if(!ok){
@@ -2217,7 +2608,7 @@ function openRetiradaModal(existing){
 /* ============ DESPESAS (CUSTOS FIXOS E VARIÁVEIS) ============ */
 function renderDespesas(){
   const { mes, ano, filtroTipo, filtroCartao } = state.despesasView;
-  let lista = state.despesas.filter(d=>{
+  let lista = despesasVis().filter(d=>{
     const dt = new Date(d.data+'T00:00:00');
     return dt.getMonth()===mes && dt.getFullYear()===ano;
   });
@@ -2225,11 +2616,11 @@ function renderDespesas(){
   if(filtroCartao) lista = lista.filter(d=>d.cartaoId===filtroCartao);
   lista = lista.slice().sort((a,b)=>b.data.localeCompare(a.data));
 
-  const totalFixo = state.despesas.filter(d=>{
+  const totalFixo = despesasVis().filter(d=>{
     const dt = new Date(d.data+'T00:00:00');
     return dt.getMonth()===mes && dt.getFullYear()===ano && d.tipo==='fixo';
   }).reduce((s,d)=>s+Number(d.valor),0);
-  const totalVariavel = state.despesas.filter(d=>{
+  const totalVariavel = despesasVis().filter(d=>{
     const dt = new Date(d.data+'T00:00:00');
     return dt.getMonth()===mes && dt.getFullYear()===ano && d.tipo==='variavel';
   }).reduce((s,d)=>s+Number(d.valor),0);
@@ -2238,7 +2629,7 @@ function renderDespesas(){
   const anoAtual = new Date().getFullYear();
   const opcoesAno = [anoAtual-1, anoAtual, anoAtual+1].map(a=>`<option value="${a}" ${a===ano?'selected':''}>${a}</option>`).join('');
   const opcoesMes = MESES.map((m,i)=>`<option value="${i}" ${i===mes?'selected':''}>${m}</option>`).join('');
-  const opcoesCartaoFiltro = state.cartoes.map(c=>`<option value="${c.id}" ${filtroCartao===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('');
+  const opcoesCartaoFiltro = cartoesVis().map(c=>`<option value="${c.id}" ${filtroCartao===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('');
 
   const faturasBanner = state.faturasPendentes.length ? `
     <div class="filter-banner" style="border-color:var(--brass); background:var(--brass-soft); flex-direction:column; align-items:stretch; gap:8px;">
@@ -2299,8 +2690,8 @@ function renderDespesas(){
       </div>
       <div class="card stat brass">
         <div class="label">Cartões cadastrados</div>
-        <div class="value num">${state.cartoes.length}</div>
-        <div class="hint">${state.despesas.length} despesa(s) no total</div>
+        <div class="value num">${cartoesVis().length}</div>
+        <div class="hint">${despesasVis().length} despesa(s) no total</div>
       </div>
     </div>
 
@@ -2312,7 +2703,7 @@ function renderDespesas(){
         ${lista.length ? lista.map(d=>`
           <tr>
             <td class="mono">${formatDate(d.data)}</td>
-            <td>${escapeHtml(d.descricao)}</td>
+            <td>${escapeHtml(d.descricao)} ${tagEmpresa(d.empresaId)}</td>
             <td><span class="tag ${d.tipo==='fixo'?'quitado':'parcial'}">${d.tipo==='fixo'?'fixo':'variável'}</span></td>
             <td>${escapeHtml(cartaoNome(d.cartaoId))}</td>
             <td>${d.origem==='csv'?'CSV':'Manual'}</td>
@@ -2333,7 +2724,7 @@ function renderDespesas(){
 
 function openDespesaModal(existing){
   const isEdit = !!existing;
-  const opcoesCartoes = state.cartoes.map(c=>`<option value="${c.id}" ${isEdit && existing.cartaoId===c.id?'selected':''}>${escapeHtml(c.nome)}</option>`).join('');
+  const opcoesCartoes = state.cartoes.map(c=>`<option value="${c.id}" ${isEdit && existing.cartaoId===c.id?'selected':''}>${escapeHtml(contaRotulo(c))}</option>`).join('');
   const valorAbsoluto = isEdit ? Math.abs(existing.valor) : '';
   const ehEstorno = isEdit && existing.valor < 0;
   openModal(`
@@ -2358,6 +2749,7 @@ function openDespesaModal(existing){
         <select id="f-cartao-despesa"><option value="">Nenhum / débito direto</option>${opcoesCartoes}</select>
       </div>
     </div>
+    ${campoEmpresaHtml('f-empresa-despesa', existing && existing.empresaId)}
     <div class="field"><label>Categoria (opcional)</label><input id="f-categoria-despesa" value="${escapeHtml(existing&&existing.categoria)||''}" placeholder="Ex: Assinaturas, Combustível, Material"></div>
     <div class="dialog-actions">
       <button class="btn btn-ghost" id="cancelar">Cancelar</button>
@@ -2365,6 +2757,12 @@ function openDespesaModal(existing){
     </div>
   `);
   document.getElementById('cancelar').onclick = closeModal;
+  // Escolher um cartão já preenche a empresa dele (dá para trocar depois)
+  document.getElementById('f-cartao-despesa').onchange = e=>{
+    const c = state.cartoes.find(c=>c.id===e.target.value);
+    const campo = document.getElementById('f-empresa-despesa');
+    if(campo && c && c.empresaId) campo.value = c.empresaId;
+  };
   document.getElementById('salvar').onclick = async ()=>{
     const descricao = document.getElementById('f-desc-despesa').value.trim();
     const valorDigitado = parseFloat(document.getElementById('f-valor-despesa').value);
@@ -2377,12 +2775,15 @@ function openDespesaModal(existing){
     if(!descricao || isNaN(valorDigitado) || valorDigitado<=0 || !data){
       await showAlert('Preencha descrição, valor e data.'); return;
     }
+    const empresaId = lerCampoEmpresa('f-empresa-despesa', existing);
+    if(state.empresasConfiguradas && !empresaId){ await showAlert('Escolha a empresa da despesa.'); return; }
+    const extras = { ...(empresaId ? { empresaId } : {}), ...(existing && existing.arquivoOrigem ? { arquivoOrigem: existing.arquivoOrigem } : {}) };
     const backup = state.despesas.slice();
     if(isEdit){
       const idx = state.despesas.findIndex(d=>d.id===existing.id);
-      state.despesas[idx] = { id: existing.id, descricao, valor, data, tipo, cartaoId, categoria, origem: existing.origem||'manual' };
+      state.despesas[idx] = { ...extras, id: existing.id, descricao, valor, data, tipo, cartaoId, categoria, origem: existing.origem||'manual' };
     } else {
-      state.despesas.push({ id: uid(), descricao, valor, data, tipo, cartaoId, categoria, origem:'manual' });
+      state.despesas.push({ ...extras, id: uid(), descricao, valor, data, tipo, cartaoId, categoria, origem:'manual' });
     }
     const ok = await saveAll();
     if(!ok){ state.despesas = backup; await showAlert('Não foi possível salvar a despesa agora. Tente novamente.'); return; }
@@ -2438,7 +2839,7 @@ function gerarExtratoClientePDF(clienteId){
   if(!window.jspdf){ showAlert('Não foi possível carregar o gerador de PDF (verifique sua conexão com a internet) e tente novamente.'); return; }
   const cliente = state.clientes.find(c=>c.id===clienteId);
   if(!cliente) return;
-  const trabalhos = state.trabalhos.filter(t=>t.clienteId===clienteId).sort((a,b)=>a.dataEmissao.localeCompare(b.dataEmissao));
+  const trabalhos = trabalhosVis().filter(t=>t.clienteId===clienteId).sort((a,b)=>a.dataEmissao.localeCompare(b.dataEmissao));
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
   let y = 20;
@@ -2463,23 +2864,12 @@ function gerarExtratoClientePDF(clienteId){
   });
   if(trabalhos.length===0){ doc.text('Nenhum trabalho lançado para este cliente.', 14, y); }
 
-  doc.save(`extrato-${cliente.nome.replace(/[^a-z0-9]/gi,'-')}.pdf`);
+  doc.save(`extrato-${sufixoEmpresaArquivo()}${cliente.nome.replace(/[^a-z0-9]/gi,'-')}.pdf`);
 }
 
 /* ============ BACKUP ============ */
 function baixarBackup(){
-  const backup = {
-    exportadoEm: new Date().toISOString(),
-    clientes: state.clientes,
-    trabalhos: state.trabalhos,
-    recebimentos: state.recebimentos,
-    contas: state.contas,
-    tarefas: state.tarefas,
-    retiradas: state.retiradas,
-    despesas: state.despesas,
-    cartoes: state.cartoes,
-    configProLabore: state.configProLabore
-  };
+  const backup = { exportadoEm: new Date().toISOString(), ...dadosParaSalvar() };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type:'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2550,14 +2940,7 @@ async function salvarCopiaNoComputador(trocarPasta){
     const agora = new Date();
     const pad = n=>String(n).padStart(2,'0');
     const nomeArquivo = `livro-caixa-copia-${agora.getFullYear()}-${pad(agora.getMonth()+1)}-${pad(agora.getDate())}-${pad(agora.getHours())}h${pad(agora.getMinutes())}.json`;
-    const dados = {
-      exportadoEm: agora.toISOString(),
-      clientes: state.clientes, trabalhos: state.trabalhos,
-      recebimentos: state.recebimentos, contas: state.contas, tarefas: state.tarefas,
-      retiradas: state.retiradas, despesas: state.despesas, cartoes: state.cartoes,
-      arquivosImportadosCSV: state.arquivosImportadosCSV,
-      configProLabore: state.configProLabore, seedImportado: state.seedImportado
-    };
+    const dados = { exportadoEm: agora.toISOString(), ...dadosParaSalvar() };
     const arquivo = await pasta.getFileHandle(nomeArquivo, { create: true });
     const gravador = await arquivo.createWritable();
     await gravador.write(JSON.stringify(dados, null, 2));
@@ -2740,19 +3123,19 @@ async function adicionarEventoCalendario(){
 
 function exportarCSV(){
   const { mes, ano } = state.relatorio;
-  const recebimentosMes = state.recebimentos.filter(r=>{
+  const recebimentosMes = recebimentosVis().filter(r=>{
     const d = new Date(r.data+'T00:00:00');
     return d.getMonth()===mes && d.getFullYear()===ano;
   });
-  let csv = 'Data;Cliente;Trabalho;Conta;Forma;Valor\n';
+  let csv = `Data;Cliente;Trabalho;Conta;Forma;Valor${state.empresasConfiguradas?';Empresa':''}\n`;
   recebimentosMes.forEach(r=>{
     const t = state.trabalhos.find(t=>t.id===r.trabalhoId);
-    csv += `${formatDate(r.data)};${t?clienteNome(t.clienteId):''};${t?t.descricao:''};${contaNome(r.contaId)};${r.forma};${Number(r.valor).toFixed(2).replace('.',',')}\n`;
+    csv += `${formatDate(r.data)};${t?clienteNome(t.clienteId):''};${t?t.descricao:''};${contaNome(r.contaId)};${r.forma};${Number(r.valor).toFixed(2).replace('.',',')}${state.empresasConfiguradas?';'+empresaNome(empresaDoRecebimento(r)):''}\n`;
   });
   const blob = new Blob(["\uFEFF"+csv], { type:'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = `recebimentos-${MESES[mes]}-${ano}.csv`;
+  a.href = url; a.download = `recebimentos-${sufixoEmpresaArquivo()}${MESES[mes]}-${ano}.csv`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
@@ -2766,7 +3149,7 @@ function openModal(innerHtml, opts){
     </div>
   `;
   document.getElementById('overlay').addEventListener('mousedown', (e)=>{
-    if(e.target.id === 'overlay') closeModal();
+    if(e.target.id === 'overlay' && !(opts && opts.fixo)) closeModal();
   });
 }
 function closeModal(){ document.getElementById('modal-root').innerHTML = ''; }
@@ -2978,10 +3361,10 @@ function attachViewHandlers(){
     const valor = parseFloat(input.value);
     if(isNaN(valor) || valor<0 || valor>100){ await showAlert('Informe um percentual entre 0 e 100.'); return; }
     const chave = mesAnoKey(state.prolabore.mes, state.prolabore.ano);
-    const backup = { ...state.configProLabore, percentuais: {...state.configProLabore.percentuais} };
-    state.configProLabore.percentuais[chave] = valor;
+    const backup = { ...configPL(), percentuais: {...configPL().percentuais} };
+    configPL().percentuais[chave] = valor;
     const ok = await saveAll();
-    if(!ok){ state.configProLabore = backup; await showAlert('Não foi possível salvar o percentual agora. Tente novamente.'); return; }
+    if(!ok){ definirConfigPL(backup); await showAlert('Não foi possível salvar o percentual agora. Tente novamente.'); return; }
     render();
   });
   const salvarPadraoBtn = document.getElementById('salvar-percentual-padrao');
@@ -2989,15 +3372,15 @@ function attachViewHandlers(){
     const input = document.getElementById('pl-percentual-padrao');
     const valor = parseFloat(input.value);
     if(isNaN(valor) || valor<0 || valor>100){ await showAlert('Informe um percentual entre 0 e 100.'); return; }
-    const backup = { ...state.configProLabore };
-    state.configProLabore.percentualPadrao = valor;
+    const backup = { ...configPL() };
+    configPL().percentualPadrao = valor;
     const ok = await saveAll();
-    if(!ok){ state.configProLabore = backup; await showAlert('Não foi possível salvar o percentual padrão agora. Tente novamente.'); return; }
+    if(!ok){ definirConfigPL(backup); await showAlert('Não foi possível salvar o percentual padrão agora. Tente novamente.'); return; }
     render();
   });
   const alterarMesInicioBtn = document.getElementById('alterar-mes-inicio');
   if(alterarMesInicioBtn) alterarMesInicioBtn.addEventListener('click', async ()=>{
-    const chaveAtual = state.configProLabore.mesInicio;
+    const chaveAtual = configPL().mesInicio;
     const [anoAtual, mesAtualNum] = chaveAtual.split('-').map(Number);
     const opcoesM = MESES.map((m,i)=>`<option value="${i}" ${i===mesAtualNum-1?'selected':''}>${m}</option>`).join('');
     const anoBase = new Date().getFullYear();
@@ -3018,10 +3401,10 @@ function attachViewHandlers(){
     document.getElementById('salvar').onclick = async ()=>{
       const m = Number(document.getElementById('f-mes-inicio').value);
       const a = Number(document.getElementById('f-ano-inicio').value);
-      const backup = { ...state.configProLabore };
-      state.configProLabore.mesInicio = mesAnoKey(m, a);
+      const backup = { ...configPL() };
+      configPL().mesInicio = mesAnoKey(m, a);
       const ok = await saveAll();
-      if(!ok){ state.configProLabore = backup; await showAlert('Não foi possível salvar agora. Tente novamente.'); return; }
+      if(!ok){ definirConfigPL(backup); await showAlert('Não foi possível salvar agora. Tente novamente.'); return; }
       closeModal(); render();
     };
   });

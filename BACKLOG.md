@@ -19,6 +19,8 @@ Fazer junto com o dono, item a item, com aprovacao dele antes de gravar.
 
 ## 2. Funcionalidades (alta prioridade)
 
+- [x] **Duas empresas (Junior e Diana):** seletor no topo, empresa por trabalho, despesa, conta e cartao, pro-labore separado e tela para separar os lancamentos antigos. Construido em 26/12/2026.
+- [ ] Acesso da Diana ao app: liberar o login dela e proteger contra sobrescrita (ver secao 4) antes.
 - [ ] **Conciliacao bancaria:** importar extrato do BB (CSV ou OFX) e casar cada credito com um recebimento por valor, data e CPF/CNPJ do pagador. Marcador "conciliado" no recebimento e lista de creditos sem lancamento.
 - [ ] **Resultado mensal (DRE simples):** receita menos despesas, impostos e pro-labore, com margem.
 - [ ] **Impostos:** cadastrar regime e aliquota, provisionar a cada recebimento, acompanhar acumulado do ano contra o limite de faturamento. Detalhes de regime e de quem emite a nota: combinar com o dono e o contador antes de implementar.
@@ -35,7 +37,7 @@ Fazer junto com o dono, item a item, com aprovacao dele antes de gravar.
 
 ## 4. Organizacao, seguranca e desenvolvimento
 
-- [ ] Os backups (manual e mensal) nao incluem `arquivosImportadosCSV`: restaurar um backup perde a lista de faturas ja importadas. Incluir esse campo.
+- [x] Os backups (manual e mensal) agora incluem `arquivosImportadosCSV`. Concluido em 26/12/2026.
 - [ ] Lixeira ou desfazer na exclusao (hoje excluir trabalho apaga recebimentos sem volta).
 - [ ] Fechamento de mes (travar edicao de meses fechados).
 - [ ] Aviso de duplicidade ao registrar recebimento parecido com outro.

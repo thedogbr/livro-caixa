@@ -56,13 +56,16 @@ Se mudar `DRIVE_SCOPE`, o dono precisa limpar o localStorage (`localStorage.clea
 - `configProLabore`: { percentualPadrao, percentuais: {"AAAA-MM": n}, mesInicio: "AAAA-MM" }
 - `seedImportado`: boolean legado (a importacao inicial da planilha ja foi feita e o codigo dela foi removido). Continua sendo lido e gravado so para nao mudar o formato do arquivo.
 
+- `empresasConfiguradas`: boolean. `configProLaboreDiana`: mesmo formato de `configProLabore` (que e a do Junior). So sao gravados depois da separacao.
+- `empresaId` ('junior' | 'diana', constante `EMPRESAS`): campo opcional em `trabalhos`, `despesas`, `retiradas`, `contas` e `cartoes`. O recebimento NAO tem empresa propria: segue a do trabalho (`empresaDoRecebimento`).
+
 Datas sao strings ISO `AAAA-MM-DD`. Ao criar `Date` a partir delas use `new Date(iso + 'T00:00:00')` para nao deslocar um dia por fuso. Ids vem de `uid()`.
 
-Ao criar campo novo: ele deve ser opcional, com valor padrao no `bootAfterAuth()` (que carrega o JSON), porque o arquivo do Drive ja existe com o formato antigo. Incluir o campo em `saveAll()` e no `baixarBackup()`/`criarArquivoBackupNoDrive()`, senao ele nao e salvo nem entra no backup.
+Ao criar campo novo: ele deve ser opcional, com valor padrao no `bootAfterAuth()` (que carrega o JSON), porque o arquivo do Drive ja existe com o formato antigo. Incluir o campo em `dadosParaSalvar()`, usado por `saveAll()` e por todos os backups, senao ele nao e salvo.
 
 ## Mapa do codigo (`index.html`, secoes marcadas por `/* ============ NOME ============ */`)
 
-STATE, CONFIGURACAO DO GOOGLE DRIVE (login, `driveFetch`, `driveLoad`, `driveSave`, `bootAfterAuth`, `saveAll`), BACKUPS NO GOOGLE DRIVE, PASTA VIGIADA DE FATURAS (CSV), IMPORTACAO DE CSV DE FATURA, HELPERS, RENDER SHELL (`render()`), PAINEL, CLIENTES, CONSOLIDACAO DE ANIVERSARIOS/CASAMENTOS, TRABALHOS, RECEBIMENTOS, RELATORIOS, PRO-LABORE, DESPESAS, PDF, BACKUP, COPIA NO COMPUTADOR (pasta local), TAREFAS & AGENDA (Google Calendar), MODAL SHELL, EVENT WIRING (`attachViewHandlers`).
+STATE, CONFIGURACAO DO GOOGLE DRIVE (login, `driveFetch`, `driveLoad`, `driveSave`, `bootAfterAuth`, `saveAll`), BACKUPS NO GOOGLE DRIVE, PASTA VIGIADA DE FATURAS (CSV), IMPORTACAO DE CSV DE FATURA, HELPERS, EMPRESAS (Junior e Diana), RENDER SHELL (`render()`), PAINEL, CLIENTES, CONSOLIDACAO DE ANIVERSARIOS/CASAMENTOS, TRABALHOS, RECEBIMENTOS, RELATORIOS, PRO-LABORE, DESPESAS, PDF, BACKUP, COPIA NO COMPUTADOR (pasta local), TAREFAS & AGENDA (Google Calendar), MODAL SHELL, EVENT WIRING (`attachViewHandlers`).
 
 Use busca por nome de funcao em vez de numero de linha, que muda.
 
@@ -78,6 +81,9 @@ Use busca por nome de funcao em vez de numero de linha, que muda.
 
 ## Regras de negocio ja decididas pelo dono
 
+- Duas empresas, Junior e Diana, com seletor no topo (Junior, Diana, As duas juntas). Nas telas, usar `trabalhosVis()`, `recebimentosVis()`, `despesasVis()`, `retiradasVis()`, `cartoesVis()`, `contasVis()` e `configPL()`, nunca `state.xxx` direto para listar ou somar. Clientes e tarefas sao compartilhados. Pro-labore nunca soma as duas.
+- Enquanto `empresasConfiguradas` for false o app funciona sem filtro; o dono inicia a separacao pelo Painel (`openSepararEmpresasModal`), que faz backup no Drive antes e so grava depois de ele conferir.
+- Conta de uma empresa recebendo trabalho da outra: avisar, mas aceitar. O valor conta para a empresa do trabalho.
 - Excluir um trabalho tambem exclui os recebimentos dele (nunca deixar recebimento orfao), com aviso mostrando quantidade e total.
 - Pro-labore: sugerido = recebido no mes x percentual do mes (padrao 30%). So vale a partir de `mesInicio`. O percentual muda mes a mes.
 - Recebimento exige conta. Valor acima do saldo do trabalho pede confirmacao.
